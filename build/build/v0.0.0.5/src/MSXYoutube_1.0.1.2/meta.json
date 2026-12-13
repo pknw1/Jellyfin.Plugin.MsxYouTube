@@ -1,0 +1,13 @@
+{
+  "category": "General",
+  "guid": "b7e4c1a2-5d3f-4e8a-9c6b-2f1a7d8e9b30",
+  "name": "MSX YouTube",
+  "description": "Browse and play YouTube (search, channels, saved playlists) from Media Station X.",
+  "overview": "Serves YouTube search, channel libraries and saved playlists to Media Station X as Formatted JSON.",
+  "owner": "",
+  "targetAbi": "10.11.0.0",
+  "timestamp": "2026-12-12T00:00:00Z",
+  "version": "1.0.1.2",
+  "status": "Active",
+  "autoUpdate": false
+}

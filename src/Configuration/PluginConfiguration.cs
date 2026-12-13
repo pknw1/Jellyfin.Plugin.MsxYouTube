@@ -20,6 +20,11 @@ public class SavedYouTubeVideo
     public string Title { get; set; } = string.Empty;
 
     public string ThumbnailUrl { get; set; } = string.Empty;
+
+    /// <summary>The uploading channel; empty for videos saved before this was recorded.</summary>
+    public string ChannelId { get; set; } = string.Empty;
+
+    public string ChannelTitle { get; set; } = string.Empty;
 }
 
 /// <summary>A user-made playlist of YouTube video links.</summary>
@@ -52,7 +57,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// MSX page that plays a YouTube video in an iframe (takes "?id=VIDEO_ID").
     /// Defaults to the player hosted by Media Station X; point it at your own copy if you prefer.
     /// </summary>
-    public string PlayerPluginUrl { get; set; } = "http://msx.benzac.de/plugins/youtube.html";
+    public string PlayerPluginUrl { get; set; } = "https://msx.benzac.de/plugins/youtube.html";
+
+    /// <summary>
+    /// Address of the MSX web app. The in-Jellyfin browser plays videos by loading this in an iframe
+    /// with a tiny MSX "pages" definition that runs the player page.
+    /// </summary>
+    public string MsxWebAppUrl { get; set; } = "https://msx.benzac.de";
 
     /// <summary>
     /// When true, a "YouTube (MSX)" entry is added to Jellyfin's side menu that opens the

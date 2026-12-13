@@ -15,7 +15,7 @@ public enum YouTubeSearchType
 }
 
 /// <summary>One search result or playlist entry, reduced to what MSX tiles need.</summary>
-public record YouTubeListItem(string Id, string Title, string ThumbnailUrl, string Subtitle);
+public record YouTubeListItem(string Id, string Title, string ThumbnailUrl, string Subtitle, string ChannelId = "");
 
 /// <summary>One page of results plus the token for the next page (null on the last page).</summary>
 public record YouTubePage(List<YouTubeListItem> Items, string? NextPageToken);
@@ -79,17 +79,27 @@ public class YouTubeApiClient
         return GetCachedPageAsync("playlistItems", parameters, ParsePlaylistItems, cancellationToken);
     }
 
-    /// <summary>Looks up one video's title and thumbnail (1 quota unit). Returns null if not found.</summary>
+    /// <summary>Looks up one video's title, thumbnail and channel (1 quota unit). Returns null if not found.</summary>
     public async Task<YouTubeListItem?> GetVideoAsync(string videoId, CancellationToken cancellationToken)
     {
+        var page = await GetVideosAsync(new[] { videoId }, cancellationToken).ConfigureAwait(false);
+        return page.Items.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Looks up up to 50 videos in a single call (1 quota unit in total).
+    /// Videos that are private or removed are simply missing from the result.
+    /// </summary>
+    public Task<YouTubePage> GetVideosAsync(IReadOnlyList<string> videoIds, CancellationToken cancellationToken)
+    {
+        // Note: the API does not allow "maxResults" together with an "id" filter.
         var parameters = new Dictionary<string, string>
         {
             ["part"] = "snippet",
-            ["id"] = videoId
+            ["id"] = string.Join(",", videoIds.Take(50))
         };
 
-        var page = await GetCachedPageAsync("videos", parameters, ParseVideos, cancellationToken).ConfigureAwait(false);
-        return page.Items.FirstOrDefault();
+        return GetCachedPageAsync("videos", parameters, ParseVideos, cancellationToken);
     }
 
     /// <summary>
@@ -239,7 +249,8 @@ public class YouTubeApiClient
                 id,
                 DecodeTitle(GetString(item, "snippet", "title")),
                 PickThumbnail(item),
-                DecodeTitle(GetString(item, "snippet", "channelTitle"))));
+                DecodeTitle(GetString(item, "snippet", "channelTitle")),
+                GetString(item, "snippet", "channelId")));
         }
 
         return new YouTubePage(items, EmptyToNull(GetString(root, "nextPageToken")));
@@ -263,7 +274,8 @@ public class YouTubeApiClient
                 videoId,
                 title,
                 PickThumbnail(item),
-                DecodeTitle(GetString(item, "snippet", "videoOwnerChannelTitle"))));
+                DecodeTitle(GetString(item, "snippet", "videoOwnerChannelTitle")),
+                GetString(item, "snippet", "videoOwnerChannelId")));
         }
 
         return new YouTubePage(items, EmptyToNull(GetString(root, "nextPageToken")));
@@ -284,7 +296,8 @@ public class YouTubeApiClient
                 videoId,
                 DecodeTitle(GetString(item, "snippet", "title")),
                 PickThumbnail(item),
-                DecodeTitle(GetString(item, "snippet", "channelTitle"))));
+                DecodeTitle(GetString(item, "snippet", "channelTitle")),
+                GetString(item, "snippet", "channelId")));
         }
 
         return new YouTubePage(items, null);
