@@ -54,6 +54,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string PlayerPluginUrl { get; set; } = "http://msx.benzac.de/plugins/youtube.html";
 
+    /// <summary>
+    /// When true, a "YouTube (MSX)" entry is added to Jellyfin's side menu that opens the
+    /// in-browser version of the pages. Off by default.
+    /// </summary>
+    public bool ShowSidebarEntry { get; set; }
+
     /// <summary>How many results to request per page (1-50).</summary>
     public int ResultsPerPage { get; set; } = 24;
 

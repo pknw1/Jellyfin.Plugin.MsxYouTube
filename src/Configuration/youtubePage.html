@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>YouTube (MSX)</title>
+</head>
+<body>
+<div id="MsxYouTubeBrowserPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button">
+    <div data-role="content">
+        <div class="content-primary">
+
+            <!-- Toolbar: navigation buttons and the title of the current page -->
+            <div style="display: flex; align-items: center; gap: 1em; flex-wrap: wrap;">
+                <button is="emby-button" type="button" class="raised" id="ytBackButton"><span>Back</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytHomeButton"><span>Home</span></button>
+                <h2 id="ytHeadline" style="margin: 0;"></h2>
+            </div>
+
+            <!-- The tiles of the current page -->
+            <div id="ytGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1em; margin-top: 1em;"></div>
+        </div>
+    </div>
+
+    <!-- Full-screen video player -->
+    <div id="ytPlayerOverlay" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000; background: rgba(0, 0, 0, 0.95); flex-direction: column;">
+        <div style="display: flex; align-items: center; gap: 1em; padding: 0.7em 1em;">
+            <button is="emby-button" type="button" class="raised" id="ytPreviousButton"><span>Previous</span></button>
+            <button is="emby-button" type="button" class="raised" id="ytNextButton"><span>Next</span></button>
+            <button is="emby-button" type="button" class="raised" id="ytCloseButton"><span>Close</span></button>
+            <span id="ytPlayerTitle" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+        </div>
+        <iframe id="ytPlayerFrame" style="flex: 1; width: 100%; border: 0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#MsxYouTubeBrowserPage');
+            var grid = page.querySelector('#ytGrid');
+            var headlineElement = page.querySelector('#ytHeadline');
+            var overlay = page.querySelector('#ytPlayerOverlay');
+            var playerFrame = page.querySelector('#ytPlayerFrame');
+            var playerTitle = page.querySelector('#ytPlayerTitle');
+
+            // URLs of the pages visited so far; the last entry is the page being shown.
+            var visitedUrls = [];
+
+            // The videos on the current page, so Previous/Next can step through them.
+            var videosOnPage = [];
+            var currentVideoIndex = -1;
+
+            // ---- Loading pages -------------------------------------------------
+
+            // The server builds absolute URLs; re-point them at this Jellyfin server so they
+            // work behind reverse proxies and over https.
+            function toLocalUrl(absoluteUrl) {
+                var parsed = new URL(absoluteUrl, window.location.href);
+                var marker = '/msx/youtube/';
+                var markerIndex = parsed.pathname.indexOf(marker);
+                var relativePath = markerIndex >= 0
+                    ? parsed.pathname.substring(markerIndex + 1)
+                    : parsed.pathname.replace(/^\//, '');
+                return ApiClient.getUrl(relativePath + parsed.search);
+            }
+
+            function loadPage(url, addToHistory) {
+                Dashboard.showLoadingMsg();
+                ApiClient.getJSON(toLocalUrl(url)).then(function (msxPage) {
+                    if (addToHistory) {
+                        visitedUrls.push(url);
+                    }
+                    renderPage(msxPage);
+                    Dashboard.hideLoadingMsg();
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    headlineElement.textContent = 'Could not load that page';
+                });
+            }
+
+            // ---- Rendering -----------------------------------------------------
+
+            function renderPage(msxPage) {
+                headlineElement.textContent = msxPage.headline || '';
+                grid.innerHTML = '';
+                videosOnPage = [];
+
+                (msxPage.items || []).forEach(function (item) {
+                    grid.appendChild(createTile(item));
+                });
+            }
+
+            // Builds one tile. Text is set with textContent so titles can never inject HTML.
+            function createTile(item) {
+                var tile = document.createElement('div');
+                tile.style.cssText = 'cursor: pointer; padding: 0.5em; border-radius: 6px; background: rgba(128, 128, 128, 0.15);';
+                tile.tabIndex = 0;
+
+                var picture;
+                if (item.image) {
+                    picture = document.createElement('img');
+                    picture.src = item.image;
+                    picture.loading = 'lazy';
+                    picture.style.cssText = 'width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px;';
+                } else {
+                    // MSX icon names are Material icon names with dashes instead of underscores.
+                    picture = document.createElement('div');
+                    picture.style.cssText = 'width: 100%; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center;';
+                    var icon = document.createElement('span');
+                    icon.className = 'material-icons';
+                    icon.style.fontSize = '3em';
+                    icon.textContent = (item.icon || 'play_circle').replace(/-/g, '_');
+                    picture.appendChild(icon);
+                }
+                tile.appendChild(picture);
+
+                var title = document.createElement('div');
+                title.style.cssText = 'margin-top: 0.4em; font-weight: 500;';
+                title.textContent = item.title || '';
+                tile.appendChild(title);
+
+                if (item.titleFooter) {
+                    var footer = document.createElement('div');
+                    footer.style.cssText = 'opacity: 0.7; font-size: 0.9em;';
+                    footer.textContent = item.titleFooter;
+                    tile.appendChild(footer);
+                }
+
+                // Videos are remembered so the player can step to the previous/next one.
+                var videoIndex = -1;
+                var videoId = extractVideoId(item.action || '');
+                if (videoId) {
+                    videosOnPage.push({ id: videoId, title: item.title || '' });
+                    videoIndex = videosOnPage.length - 1;
+                }
+
+                var activate = function () { handleAction(item.action || '', videoIndex); };
+                tile.addEventListener('click', activate);
+                tile.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') { activate(); }
+                });
+
+                return tile;
+            }
+
+            // ---- Actions (the MSX action strings the server sends) -------------
+
+            function extractVideoId(action) {
+                if (action.indexOf('video:plugin:') !== 0) { return null; }
+                var match = /[?&]id=([^&]+)/.exec(action);
+                return match ? decodeURIComponent(match[1]) : null;
+            }
+
+            function handleAction(action, videoIndex) {
+                // "Type something" tiles: content:request:interaction:URL|type|lang|headline@input-page
+                var inputMatch = /^content:request:interaction:(.*)@https?:\/\/msx\.benzac\.de\/interaction\/input\.html$/.exec(action);
+                if (inputMatch) {
+                    var parts = inputMatch[1].split('|');
+                    var typedText = window.prompt(parts[3] || 'Enter text');
+                    if (typedText && typedText.trim()) {
+                        loadPage(parts[0].replace('{INPUT}', encodeURIComponent(typedText.trim())), true);
+                    }
+                    return;
+                }
+
+                // Normal navigation tiles: content:URL
+                if (action.indexOf('content:') === 0) {
+                    loadPage(action.substring('content:'.length), true);
+                    return;
+                }
+
+                // Video tiles: video:plugin:PLAYER?id=VIDEO_ID
+                if (videoIndex >= 0) {
+                    playVideo(videoIndex);
+                }
+            }
+
+            // ---- Player --------------------------------------------------------
+
+            function playVideo(index) {
+                if (index < 0 || index >= videosOnPage.length) { return; }
+                currentVideoIndex = index;
+                var video = videosOnPage[index];
+                playerTitle.textContent = video.title;
+                playerFrame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(video.id) + '?autoplay=1&rel=0';
+                overlay.style.display = 'flex';
+            }
+
+            function closePlayer() {
+                playerFrame.src = 'about:blank';
+                overlay.style.display = 'none';
+            }
+
+            page.querySelector('#ytPreviousButton').addEventListener('click', function () { playVideo(currentVideoIndex - 1); });
+            page.querySelector('#ytNextButton').addEventListener('click', function () { playVideo(currentVideoIndex + 1); });
+            page.querySelector('#ytCloseButton').addEventListener('click', closePlayer);
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && overlay.style.display !== 'none') { closePlayer(); }
+            });
+
+            // ---- Toolbar and start-up ------------------------------------------
+
+            page.querySelector('#ytBackButton').addEventListener('click', function () {
+                if (visitedUrls.length > 1) {
+                    visitedUrls.pop();
+                    loadPage(visitedUrls[visitedUrls.length - 1], false);
+                }
+            });
+
+            page.querySelector('#ytHomeButton').addEventListener('click', function () {
+                visitedUrls = [];
+                loadPage(ApiClient.getUrl('msx/youtube/start'), true);
+            });
+
+            page.addEventListener('pageshow', function () {
+                if (visitedUrls.length === 0) {
+                    loadPage(ApiClient.getUrl('msx/youtube/start'), true);
+                }
+            });
+
+            page.addEventListener('pagehide', closePlayer);
+        })();
+    </script>
+</div>
+</body>
+</html>

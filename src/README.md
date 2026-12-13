@@ -2,7 +2,7 @@
 
 Serves YouTube to Media Station X (MSX) as Formatted JSON: search (videos, channels, playlists),
 saved "Channel" libraries, saved playlists of video links, and playback through MSX's own
-YouTube iframe player plugin.
+YouTube iframe player plugin. The same pages are also available inside the Jellyfin web UI.
 
 > Status: written but **not yet compiled or tested**. Expect to fix a few compile errors on the first build.
 
@@ -30,14 +30,30 @@ YouTube iframe player plugin.
 Dashboard > Plugins > MSX YouTube:
 
 - **YouTube Data API v3 key**: create one in Google Cloud Console.
-- **Access key**: generated on first run. Every MSX address needs `?key=...`.
+- **Access key**: generated on first run. MSX addresses need `?key=...`.
+- **Side menu entry** (optional): adds "YouTube (MSX)" to Jellyfin's side menu.
 - The page shows your **MSX start address**, e.g. `https://notflix.pknw1.co.uk/msx/youtube/start?key=...`
 
-Open it in MSX with the content address (for example
-`http://msx.benzac.de/?start=content:<start address>` while testing),
-or add it as an item in your own MSX menu.
+## Using it
 
-## Endpoints (all GET, all take `?key=`)
+**In MSX:** open the start address as a content address (for example
+`http://msx.benzac.de/?start=content:<start address>` while testing), or add it to your own MSX menu.
+
+**In Jellyfin:** open `#/configurationpage?name=MsxYouTubeBrowser` (there is a link on the settings
+page), or tick the side-menu option. Logged-in Jellyfin users need no access key there.
+
+**Keyword filters:** on any list of videos (channel uploads, public playlists, saved playlists,
+video search results) the first page has two tiles:
+
+- "Only titles containing..." keeps videos whose title contains at least one of the include keywords.
+- "Hide titles containing..." removes videos whose title contains any of the exclude keywords.
+
+Each use adds to the list (separate several keywords with commas). "Clear filters" resets them.
+Filters stay applied while paging and are not saved with a channel yet.
+Matching ignores upper/lower case. While filtering, up to 5 YouTube pages are scanned to fill
+one page of results (1 quota unit each for channels/playlists; video search scans one page only).
+
+## Endpoints (all GET)
 
 | Path | Purpose |
 |---|---|
@@ -49,10 +65,14 @@ or add it as an item in your own MSX menu.
 | `/msx/youtube/playlists` | Saved playlists (+ create) |
 | `/msx/youtube/myplaylist/{id}` | A saved playlist (+ add link, edit) |
 
+List pages also accept `inc=` and `exc=` (comma-separated keywords). Access is granted by a
+valid `?key=` or by a logged-in Jellyfin user.
+
 ## Notes
 
 - Searches cost 100 quota units (about 100 per day on the default quota). Responses are cached.
 - Saved channels and playlists are stored in the plugin's XML configuration file.
+- Any logged-in Jellyfin user can use the in-app browser, and so can spend your YouTube quota.
 - Some videos disallow embedding and will not play.
-- Playback uses `video:plugin:http://msx.benzac.de/plugins/youtube.html?id=...`.
+- Playback in MSX uses `video:plugin:http://msx.benzac.de/plugins/youtube.html?id=...`.
   Change the player page URL in settings if you host your own copy.

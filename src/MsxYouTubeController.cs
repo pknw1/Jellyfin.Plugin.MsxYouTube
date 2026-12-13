@@ -1,45 +1,60 @@
 using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.MsxYouTube.Configuration;
+using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace Jellyfin.Plugin.MsxYouTube;
 
 /// <summary>
-/// Serves YouTube content to Media Station X as Formatted JSON.
+/// Serves YouTube content as MSX Formatted JSON. The same endpoints feed both Media Station X
+/// and the in-Jellyfin browser page (which renders this JSON itself).
 /// MSX only issues GET requests, so "actions" such as saving a channel are GET endpoints
 /// that perform the change and return a small confirmation page.
 /// </summary>
 [ApiController]
 [Route("msx/youtube")]
 [Produces("application/json")]
-public class MsxYouTubeController : ControllerBase, IActionFilter
+public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 {
     // MSX's own input page (on-screen keyboard); it calls our URL with {INPUT} replaced.
     private const string InputPluginUrl = "http://msx.benzac.de/interaction/input.html";
+
+    // When a keyword filter is active, scan up to this many YouTube pages to fill one result page.
+    private const int MaxPagesScannedWhenFiltering = 5;
 
     // Guards read-modify-write cycles on the saved channels/playlists.
     private static readonly object ConfigurationLock = new();
 
     private readonly YouTubeApiClient _youTube;
+    private readonly IAuthorizationContext _authorizationContext;
 
-    public MsxYouTubeController(YouTubeApiClient youTube)
+    // True when this request was authorised with the access key, so links we generate must carry it too.
+    // (Requests from a logged-in Jellyfin user need no key, and get links without one.)
+    private bool _linksNeedAccessKey;
+
+    public MsxYouTubeController(YouTubeApiClient youTube, IAuthorizationContext authorizationContext)
     {
         _youTube = youTube;
+        _authorizationContext = authorizationContext;
     }
 
     private static PluginConfiguration Config => Plugin.Instance!.Configuration;
 
     // ---------------------------------------------------------------------
-    // Access control: every request must carry ?key=<AccessKey> (if one is set)
+    // Access control: a valid ?key=<AccessKey>, OR a logged-in Jellyfin user
     // ---------------------------------------------------------------------
 
-    public void OnActionExecuting(ActionExecutingContext context)
+    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var expectedKey = Config.AccessKey;
+
+        // No access key configured: the endpoints are open, as the settings page warns.
         if (string.IsNullOrEmpty(expectedKey))
         {
+            _linksNeedAccessKey = false;
+            await next();
             return;
         }
 
@@ -48,21 +63,42 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
             Encoding.UTF8.GetBytes(providedKey),
             Encoding.UTF8.GetBytes(expectedKey));
 
-        if (!keyMatches)
+        if (keyMatches)
         {
-            context.Result = new UnauthorizedResult();
+            _linksNeedAccessKey = true;
+            await next();
+            return;
         }
+
+        if (await IsJellyfinUserAuthenticatedAsync())
+        {
+            _linksNeedAccessKey = false;
+            await next();
+            return;
+        }
+
+        context.Result = new UnauthorizedResult();
     }
 
-    public void OnActionExecuted(ActionExecutedContext context)
+    private async Task<bool> IsJellyfinUserAuthenticatedAsync()
     {
+        try
+        {
+            var authorizationInfo = await _authorizationContext.GetAuthorizationInfo(Request.HttpContext);
+            return authorizationInfo.IsAuthenticated;
+        }
+        catch (Exception)
+        {
+            // An invalid or expired token can throw; treat that as "not logged in".
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------------
     // Start page
     // ---------------------------------------------------------------------
 
-    /// <summary>GET /msx/youtube/start - the page to open from MSX.</summary>
+    /// <summary>GET /msx/youtube/start - the page to open from MSX or the Jellyfin browser.</summary>
     [HttpGet("start")]
     public IActionResult Start()
     {
@@ -88,6 +124,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         [FromQuery] string? type,
         [FromQuery] string? q,
         [FromQuery] string? pageToken,
+        [FromQuery] VideoFilterQuery filterQuery,
         CancellationToken cancellationToken) =>
         RunSafelyAsync(async () =>
         {
@@ -102,18 +139,42 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
                 "playlist" => YouTubeSearchType.Playlist,
                 _ => YouTubeSearchType.Video
             };
+            var typeName = searchType.ToString().ToLowerInvariant();
 
-            var page = await _youTube.SearchAsync(searchType, q, pageToken, cancellationToken);
+            // Keyword filters only make sense for lists of videos. A search costs 100 quota units,
+            // so when filtering we only look at one page of results at a time.
+            var isVideoSearch = searchType == YouTubeSearchType.Video;
+            var filter = isVideoSearch ? filterQuery.ToFilter() : VideoTitleFilter.None;
 
-            var tiles = page.Items.Select(item => SearchResultTile(searchType, item)).ToList();
-            if (!string.IsNullOrEmpty(page.NextPageToken))
+            var page = await GetFilteredPageAsync(
+                token => _youTube.SearchAsync(searchType, q, token, cancellationToken),
+                filter,
+                pageToken,
+                maxPagesToScan: 1);
+
+            if (page.Items.Count == 0 && !filter.IsActive)
             {
-                tiles.Add(NextPageTile(BuildUrl("search", ("type", searchType.ToString().ToLowerInvariant()), ("q", q), ("pageToken", page.NextPageToken))));
+                return ErrorPage($"No {typeName}s found for \"{q}\".");
             }
 
-            return tiles.Count == 0
-                ? ErrorPage($"No {searchType.ToString().ToLowerInvariant()}s found for \"{q}\".")
-                : MsxPage($"Results for \"{q}\"", tiles);
+            var tiles = new List<object>();
+            if (isVideoSearch && string.IsNullOrEmpty(pageToken))
+            {
+                tiles.AddRange(BuildFilterTiles("search", filter, ("type", typeName), ("q", q)));
+            }
+
+            tiles.AddRange(page.Items.Select(item => SearchResultTile(searchType, item)));
+
+            if (!string.IsNullOrEmpty(page.NextPageToken))
+            {
+                var nextPageParameters = new (string Name, string? Value)[] { ("type", typeName), ("q", q) }
+                    .Concat(filter.ToQueryParameters())
+                    .Append(("pageToken", page.NextPageToken))
+                    .ToArray();
+                tiles.Add(NextPageTile(BuildUrl("search", nextPageParameters)));
+            }
+
+            return MsxPage(FilteredHeadline($"Results for \"{q}\"", filter), tiles);
         });
 
     private object SearchResultTile(YouTubeSearchType searchType, YouTubeListItem item) => searchType switch
@@ -145,6 +206,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         [FromQuery] string? name,
         [FromQuery] string? thumb,
         [FromQuery] string? pageToken,
+        [FromQuery] VideoFilterQuery filterQuery,
         CancellationToken cancellationToken) =>
         RunSafelyAsync(async () =>
         {
@@ -163,9 +225,11 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
             return await VideoListPageAsync(
                 name ?? "Channel uploads",
                 uploadsPlaylistId,
+                $"channel/{channelId}",
+                new (string Name, string? Value)[] { ("name", name), ("thumb", thumb) },
+                filterQuery.ToFilter(),
                 pageToken,
                 leadingTiles,
-                nextToken => BuildUrl($"channel/{channelId}", ("name", name), ("thumb", thumb), ("pageToken", nextToken)),
                 cancellationToken);
         });
 
@@ -233,13 +297,16 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         string playlistId,
         [FromQuery] string? name,
         [FromQuery] string? pageToken,
+        [FromQuery] VideoFilterQuery filterQuery,
         CancellationToken cancellationToken) =>
         RunSafelyAsync(() => VideoListPageAsync(
             name ?? "Playlist",
             playlistId,
+            $"ytplaylist/{playlistId}",
+            new (string Name, string? Value)[] { ("name", name) },
+            filterQuery.ToFilter(),
             pageToken,
             new List<object>(),
-            nextToken => BuildUrl($"ytplaylist/{playlistId}", ("name", name), ("pageToken", nextToken)),
             cancellationToken));
 
     // ---------------------------------------------------------------------
@@ -282,13 +349,16 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
             Name = name.Trim()
         }));
 
-        return SavedPlaylistPage(newPlaylistId, manageMode: false);
+        return SavedPlaylistPage(newPlaylistId, manageMode: false, VideoTitleFilter.None);
     }
 
     /// <summary>GET /msx/youtube/myplaylist/{playlistId}?manage=true</summary>
     [HttpGet("myplaylist/{playlistId}")]
-    public IActionResult SavedPlaylist(string playlistId, [FromQuery] bool manage = false) =>
-        SavedPlaylistPage(playlistId, manage);
+    public IActionResult SavedPlaylist(
+        string playlistId,
+        [FromQuery] VideoFilterQuery filterQuery,
+        [FromQuery] bool manage = false) =>
+        SavedPlaylistPage(playlistId, manage, filterQuery.ToFilter());
 
     /// <summary>GET /msx/youtube/myplaylist/{playlistId}/add?input=LINK_OR_ID</summary>
     [HttpGet("myplaylist/{playlistId}/add")]
@@ -324,7 +394,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
                 }
             });
 
-            return SavedPlaylistPage(playlistId, manageMode: false);
+            return SavedPlaylistPage(playlistId, manageMode: false, VideoTitleFilter.None);
         });
 
     /// <summary>GET /msx/youtube/myplaylist/{playlistId}/remove?video=VIDEO_ID</summary>
@@ -334,7 +404,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         UpdateConfiguration(config =>
             config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId)?.Videos.RemoveAll(v => v.VideoId == video));
 
-        return SavedPlaylistPage(playlistId, manageMode: true);
+        return SavedPlaylistPage(playlistId, manageMode: true, VideoTitleFilter.None);
     }
 
     /// <summary>GET /msx/youtube/myplaylist/{playlistId}/delete</summary>
@@ -345,7 +415,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         return SavedPlaylists();
     }
 
-    private IActionResult SavedPlaylistPage(string playlistId, bool manageMode)
+    private IActionResult SavedPlaylistPage(string playlistId, bool manageMode, VideoTitleFilter filter)
     {
         SavedYouTubePlaylist? playlist;
         List<SavedYouTubeVideo> videos;
@@ -364,7 +434,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
 
         if (manageMode)
         {
-            // In manage mode, selecting a video removes it from the playlist.
+            // In manage mode, selecting a video removes it from the playlist (filters are not applied).
             tiles.Add(MenuTile("Done", "check", ContentAction($"myplaylist/{playlistId}")));
             tiles.Add(MenuTile("Delete this playlist", "delete", ContentAction($"myplaylist/{playlistId}/delete")));
             tiles.AddRange(videos.Select(video => (object)new
@@ -379,35 +449,133 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
 
         tiles.Add(MenuTile("Add video link", "add", BuildInputAction($"myplaylist/{playlistId}/add", "input", "Paste a YouTube link")));
         tiles.Add(MenuTile("Edit playlist", "edit", ContentAction($"myplaylist/{playlistId}", ("manage", "true"))));
-        tiles.AddRange(videos.Select(video => VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, string.Empty))));
+        tiles.AddRange(BuildFilterTiles($"myplaylist/{playlistId}", filter));
 
-        return MsxPage(playlist.Name, tiles);
+        var visibleVideos = videos.Where(video => filter.Matches(video.Title)).ToList();
+        tiles.AddRange(visibleVideos.Select(video =>
+            VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, string.Empty))));
+
+        if (visibleVideos.Count == 0 && filter.IsActive)
+        {
+            tiles.Add(MenuTile("No videos match the filters (select to clear)", "info", ContentAction($"myplaylist/{playlistId}")));
+        }
+
+        return MsxPage(FilteredHeadline(playlist.Name, filter), tiles);
+    }
+
+    // ---------------------------------------------------------------------
+    // Keyword filters
+    // ---------------------------------------------------------------------
+
+    /// <summary>
+    /// The tiles that let the user narrow a video list by title keywords. Each "add" tile opens the
+    /// keyboard, then reloads the same page with the new keyword merged into the existing lists.
+    /// </summary>
+    /// <param name="path">The route of the list page (e.g. "channel/UC123").</param>
+    /// <param name="filter">The filter currently applied.</param>
+    /// <param name="listParameters">The page's own parameters (name, thumb, type, q...) to preserve.</param>
+    private List<object> BuildFilterTiles(
+        string path,
+        VideoTitleFilter filter,
+        params (string Name, string? Value)[] listParameters)
+    {
+        var parametersWithFilter = listParameters.Concat(filter.ToQueryParameters()).ToArray();
+
+        var tiles = new List<object>
+        {
+            MenuTile("Only titles containing...", "filter-list", BuildInputAction(path, "addinc", "Only show titles containing", parametersWithFilter)),
+            MenuTile("Hide titles containing...", "block", BuildInputAction(path, "addexc", "Hide titles containing", parametersWithFilter))
+        };
+
+        if (filter.IsActive)
+        {
+            tiles.Add(MenuTile($"Clear filters ({filter.Describe()})", "clear", ContentAction(path, listParameters)));
+        }
+
+        return tiles;
+    }
+
+    private static string FilteredHeadline(string headline, VideoTitleFilter filter) =>
+        filter.IsActive ? $"{headline} (filtered)" : headline;
+
+    /// <summary>
+    /// Fetches a page and applies the filter. YouTube returns pages before we can filter them, so
+    /// while a filter is active we keep reading further pages (up to a limit) until one result page is full.
+    /// The returned token always continues exactly where scanning stopped, so no videos are skipped.
+    /// </summary>
+    private static async Task<YouTubePage> GetFilteredPageAsync(
+        Func<string?, Task<YouTubePage>> fetchPage,
+        VideoTitleFilter filter,
+        string? pageToken,
+        int maxPagesToScan)
+    {
+        if (!filter.IsActive)
+        {
+            return await fetchPage(pageToken);
+        }
+
+        var wantedItemCount = Math.Clamp(Config.ResultsPerPage, 1, 50);
+        var matchingItems = new List<YouTubeListItem>();
+        var nextToken = pageToken;
+        var pagesScanned = 0;
+
+        do
+        {
+            var page = await fetchPage(nextToken);
+            pagesScanned++;
+            matchingItems.AddRange(page.Items.Where(item => filter.Matches(item.Title)));
+            nextToken = page.NextPageToken;
+        }
+        while (nextToken is not null && matchingItems.Count < wantedItemCount && pagesScanned < maxPagesToScan);
+
+        return new YouTubePage(matchingItems, nextToken);
     }
 
     // ---------------------------------------------------------------------
     // Shared page building
     // ---------------------------------------------------------------------
 
-    /// <summary>Builds a page of video tiles from a YouTube playlist, with optional "Next page" tile.</summary>
+    /// <summary>Builds a page of video tiles from a YouTube playlist, with filter tiles and a "Next page" tile.</summary>
     private async Task<IActionResult> VideoListPageAsync(
         string headline,
         string playlistId,
+        string path,
+        (string Name, string? Value)[] listParameters,
+        VideoTitleFilter filter,
         string? pageToken,
         List<object> leadingTiles,
-        Func<string, string> buildNextPageUrl,
         CancellationToken cancellationToken)
     {
-        var page = await _youTube.GetPlaylistVideosAsync(playlistId, pageToken, cancellationToken);
+        var page = await GetFilteredPageAsync(
+            token => _youTube.GetPlaylistVideosAsync(playlistId, token, cancellationToken),
+            filter,
+            pageToken,
+            MaxPagesScannedWhenFiltering);
 
         var tiles = new List<object>(leadingTiles);
+        if (string.IsNullOrEmpty(pageToken))
+        {
+            tiles.AddRange(BuildFilterTiles(path, filter, listParameters));
+        }
+
         tiles.AddRange(page.Items.Select(VideoTile));
+
+        if (page.Items.Count == 0 && filter.IsActive)
+        {
+            tiles.Add(MenuTile("No videos match the filters (select to clear)", "info", ContentAction(path, listParameters)));
+        }
 
         if (!string.IsNullOrEmpty(page.NextPageToken))
         {
-            tiles.Add(NextPageTile(buildNextPageUrl(page.NextPageToken)));
+            // Carry the filter into the next page so it stays applied while paging.
+            var nextPageParameters = listParameters
+                .Concat(filter.ToQueryParameters())
+                .Append(("pageToken", page.NextPageToken))
+                .ToArray();
+            tiles.Add(NextPageTile(BuildUrl(path, nextPageParameters)));
         }
 
-        return MsxPage(headline, tiles);
+        return MsxPage(FilteredHeadline(headline, filter), tiles);
     }
 
     /// <summary>A tile that plays a video through MSX's YouTube iframe player plugin.</summary>
@@ -422,7 +590,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
 
     private static object MenuTile(string title, string icon, string action) => new { title, icon, action };
 
-    private object NextPageTile(string nextPageUrl) =>
+    private static object NextPageTile(string nextPageUrl) =>
         MenuTile("Next page", "navigate-next", $"content:{nextPageUrl}");
 
     /// <summary>Wraps tiles in MSX Formatted JSON for a content page.</summary>
@@ -440,7 +608,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
         MenuTile(message, "info", ContentAction("start"))
     });
 
-    /// <summary>Runs a handler and turns expected failures into a readable MSX page instead of an HTTP error.</summary>
+    /// <summary>Runs a handler and turns expected failures into a readable page instead of an HTTP error.</summary>
     private async Task<IActionResult> RunSafelyAsync(Func<Task<IActionResult>> handler)
     {
         try
@@ -463,7 +631,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
 
     private string ServerBaseUrl => $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
 
-    /// <summary>Builds an absolute URL to one of our endpoints, appending the access key.</summary>
+    /// <summary>Builds an absolute URL to one of our endpoints, adding the access key only if this request used it.</summary>
     private string BuildUrl(string path, params (string Name, string? Value)[] queryParameters)
     {
         var queryParts = new List<string>();
@@ -475,7 +643,7 @@ public class MsxYouTubeController : ControllerBase, IActionFilter
             }
         }
 
-        if (!string.IsNullOrEmpty(Config.AccessKey))
+        if (_linksNeedAccessKey)
         {
             queryParts.Add($"key={Uri.EscapeDataString(Config.AccessKey)}");
         }

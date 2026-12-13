@@ -5,7 +5,7 @@
     <title>MSX YouTube</title>
 </head>
 <body>
-<div id="MsxYouTubeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+<div id="MsxYouTubeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton">
     <div data-role="content">
         <div class="content-primary">
             <h2>MSX YouTube</h2>
@@ -37,6 +37,20 @@
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="CacheMinutes">Cache minutes</label>
                     <input id="CacheMinutes" type="number" min="0" max="1440" is="emby-input" />
+                </div>
+
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="ShowSidebarEntry" type="checkbox" is="emby-checkbox" />
+                        <span>Show "YouTube (MSX)" in Jellyfin's side menu</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">Refresh the page after saving. If the entry does not appear, restart Jellyfin. The browser page is always reachable from the link below.</div>
+                </div>
+
+                <div class="verticalSection">
+                    <a is="emby-linkbutton" class="raised" href="#/configurationpage?name=MsxYouTubeBrowser">
+                        <span>Open the YouTube browser</span>
+                    </a>
                 </div>
 
                 <div class="verticalSection">
@@ -72,6 +86,7 @@
                     page.querySelector('#YouTubeApiKey').value = config.YouTubeApiKey || '';
                     page.querySelector('#AccessKey').value = config.AccessKey || '';
                     page.querySelector('#PlayerPluginUrl').value = config.PlayerPluginUrl || '';
+                    page.querySelector('#ShowSidebarEntry').checked = !!config.ShowSidebarEntry;
                     page.querySelector('#ResultsPerPage').value = config.ResultsPerPage;
                     page.querySelector('#CacheMinutes').value = config.CacheMinutes;
                     refreshStartUrl();
@@ -89,6 +104,7 @@
                     config.YouTubeApiKey = page.querySelector('#YouTubeApiKey').value.trim();
                     config.AccessKey = page.querySelector('#AccessKey').value.trim();
                     config.PlayerPluginUrl = page.querySelector('#PlayerPluginUrl').value.trim();
+                    config.ShowSidebarEntry = page.querySelector('#ShowSidebarEntry').checked;
                     config.ResultsPerPage = parseInt(page.querySelector('#ResultsPerPage').value, 10) || 24;
                     config.CacheMinutes = parseInt(page.querySelector('#CacheMinutes').value, 10) || 0;
                     ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
