@@ -47,6 +47,14 @@ the Jellyfin browser shows it on the tile and as "Options" in the player). It op
 video's channel or save the video to any saved playlist. Videos saved before channels were recorded
 have no "Open channel" entry until they are added again.
 
+**Standalone page:** `/msx/youtube/webui` is a separate, simpler page titled "Youtube Plugin": a
+"My Channels" row (buttons: search channels, search videos) and a "My Playlists" row (buttons: search
+playlists, add playlist), one card per channel or playlist. Selecting a card opens it in the same page,
+and videos play and show the same options panel. It has no settings. It is meant to be shown in an
+iframe (for example with the Custom Tabs plugin) but also works on its own. It authorises itself with
+`?key=<access key>` in its address or, on the Jellyfin address, with the logged-in user's session.
+Do not add a trailing slash to the address.
+
 **Selecting several videos (Jellyfin browser):** press "Select videos", tick videos (the selection
 survives paging), then "Add to playlist..." to pick a playlist or create a new one.
 
@@ -76,7 +84,8 @@ one page of results (1 quota unit each for channels/playlists; video search scan
 | `/msx/youtube/playlists` | Saved playlists (+ create) |
 | `/msx/youtube/myplaylist/{id}` | A saved playlist (+ add link, edit) |
 | `/msx/youtube/myplaylist/{id}/addvideo?video=` | Save one video (answers with a panel) |
-| `/msx/youtube/web/playlists` | Playlists as JSON (used by the Jellyfin browser) |
+| `/msx/youtube/webui` | The standalone "Youtube Plugin" page |
+| `/msx/youtube/web/playlists`, `/msx/youtube/web/channels` | Playlists / channels as JSON (cards) |
 | `/msx/youtube/web/add?videos=a,b&playlistId=` or `&newPlaylistName=` | Add several videos |
 
 List pages also accept `inc=` and `exc=` (comma-separated keywords). Access is granted by a
