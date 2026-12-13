@@ -14,6 +14,7 @@
                 <button is="emby-button" type="button" class="raised" id="ytBackButton"><span>Back</span></button>
                 <button is="emby-button" type="button" class="raised" id="ytHomeButton"><span>Home</span></button>
                 <button is="emby-button" type="button" class="raised" id="ytSelectButton"><span>Select videos</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytPlayAllButton" style="display: none;"><span>Play all</span></button>
                 <h2 id="ytHeadline" style="margin: 0;"></h2>
             </div>
 
@@ -192,6 +193,7 @@
                     grid.appendChild(createTile(item));
                 });
                 updateSelectionBar();
+                updatePlayAllButton();
             }
 
             function createIconSpan(iconName, fontSize) {
@@ -506,6 +508,8 @@
                 var video = videosOnPage[index];
                 playerTitle.textContent = video.title;
                 optionsButton.style.display = video.panelAction ? '' : 'none';
+                previousButton.style.display = '';
+                nextButton.style.display = '';
 
                 // Embedding YouTube directly from this page fails with error 153, but the MSX route
                 // works. So load the MSX web app in the iframe and hand it a one-page definition that
@@ -530,6 +534,42 @@
                 playerFrame.src = 'about:blank';
                 overlay.style.display = 'none';
             }
+
+            // ---- Play all ------------------------------------------------------
+
+            var playAllButton = page.querySelector('#ytPlayAllButton');
+            var previousButton = page.querySelector('#ytPreviousButton');
+            var nextButton = page.querySelector('#ytNextButton');
+
+            // "Play all" is offered whenever the page has videos.
+            function updatePlayAllButton() {
+                playAllButton.style.display = videosOnPage.length > 0 ? '' : 'none';
+            }
+
+            // The server keeps the list of video IDs under a random session ID and serves one MSX "pages"
+            // definition per video. Each page auto-plays its video, and its full-screen item loads the
+            // next page when selected (the Next button, inside the MSX iframe).
+            playAllButton.addEventListener('click', function () {
+                var videoIds = videosOnPage.map(function (video) { return video.id; });
+                if (videoIds.length === 0) { return; }
+
+                setStatus('Starting playback...');
+                ApiClient.getJSON(ApiClient.getUrl('msx/youtube/web/playsession', { videos: videoIds.join(',') })).then(function (session) {
+                    setStatus('');
+                    playerTitle.textContent = 'Playing ' + session.videoCount + ' videos. When one ends, select the picture to play the next.';
+
+                    // The MSX page moves between videos on its own, so this page cannot know which one is
+                    // showing. Previous/Next/Options would go out of step, so they are hidden in this mode.
+                    previousButton.style.display = 'none';
+                    nextButton.style.display = 'none';
+                    optionsButton.style.display = 'none';
+
+                    playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') + '/?start=content:' + encodeURIComponent(session.firstUrl);
+                    overlay.style.display = 'flex';
+                }).catch(function () {
+                    setStatus('Could not start playback.');
+                });
+            });
 
             page.querySelector('#ytPreviousButton').addEventListener('click', function () { playVideo(currentVideoIndex - 1); });
             page.querySelector('#ytNextButton').addEventListener('click', function () { playVideo(currentVideoIndex + 1); });

@@ -47,6 +47,14 @@ the Jellyfin browser shows it on the tile and as "Options" in the player). It op
 video's channel or save the video to any saved playlist. Videos saved before channels were recorded
 have no "Open channel" entry until they are added again.
 
+**Play all:** channel, playlist and search pages with videos show a "Play all" button (in both
+Jellyfin pages). It plays the videos currently on the page, one after another, using the page's keyword
+filters and "results per page" setting (raise that, up to 50, to queue more). The list is held by the
+plugin under a random session ID for 12 hours; each video is served as its own MSX "pages" definition
+(`/msx/youtube/play/{session}/{index}`) whose full-screen item loads the next video when selected.
+While "Play all" runs, the Previous/Next/Options buttons of the Jellyfin player are hidden, because the
+MSX page moves on by itself and the Jellyfin page cannot tell which video is showing.
+
 **Standalone page:** `/msx/youtube/webui` is a separate, simpler page titled "Youtube Plugin": a
 "My Channels" row (buttons: search channels, search videos) and a "My Playlists" row (buttons: search
 playlists, add playlist), one card per channel or playlist. Selecting a card opens it in the same page,

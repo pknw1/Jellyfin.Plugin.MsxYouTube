@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Jellyfin.Plugin.MsxYouTube;
 
@@ -30,17 +31,26 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     // Guards read-modify-write cycles on the saved channels/playlists.
     private static readonly object ConfigurationLock = new();
 
+    // "Play all" sessions: a random ID maps to the list of video IDs to play in order.
+    private const int MaxPlaySessionVideos = 200;
+    private static readonly TimeSpan PlaySessionLifetime = TimeSpan.FromHours(12);
+
     private readonly YouTubeApiClient _youTube;
     private readonly IAuthorizationContext _authorizationContext;
+    private readonly IMemoryCache _memoryCache;
 
     // True when this request was authorised with the access key, so links we generate must carry it too.
     // (Requests from a logged-in Jellyfin user need no key, and get links without one.)
     private bool _linksNeedAccessKey;
 
-    public MsxYouTubeController(YouTubeApiClient youTube, IAuthorizationContext authorizationContext)
+    public MsxYouTubeController(
+        YouTubeApiClient youTube,
+        IAuthorizationContext authorizationContext,
+        IMemoryCache memoryCache)
     {
         _youTube = youTube;
         _authorizationContext = authorizationContext;
+        _memoryCache = memoryCache;
     }
 
     private static PluginConfiguration Config => Plugin.Instance!.Configuration;
@@ -475,6 +485,95 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         })
         .ToList());
 
+    // ---------------------------------------------------------------------
+    // "Play all": play a list of videos one after the other
+    // ---------------------------------------------------------------------
+
+    /// <summary>The MSX action that plays one YouTube video through the configured player page.</summary>
+    private static string BuildPlayAction(string videoId) =>
+        $"video:plugin:{Config.PlayerPluginUrl}?id={Uri.EscapeDataString(videoId)}";
+
+    private static string PlaySessionCacheKey(string sessionId) => $"msx-youtube:play:{sessionId}";
+
+    private string BuildPlaySessionUrl(string sessionId, int index) =>
+        $"{ServerBaseUrl}/msx/youtube/play/{sessionId}/{index}";
+
+    /// <summary>
+    /// GET /msx/youtube/web/playsession?videos=ID1,ID2,...
+    /// Stores the list under a new random session ID and returns the address of the first page.
+    /// Media Station X fetches those pages itself and cannot send a Jellyfin login, so the random,
+    /// hard-to-guess session ID is what authorises them (see PlaySessionPage).
+    /// </summary>
+    [HttpGet("web/playsession")]
+    public IActionResult CreatePlaySession([FromQuery] string? videos)
+    {
+        var videoIds = (videos ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(YouTubeApiClient.ExtractVideoId)
+            .OfType<string>()
+            .Distinct()
+            .Take(MaxPlaySessionVideos)
+            .ToList();
+
+        if (videoIds.Count == 0)
+        {
+            return BadRequest(new { error = "No valid video IDs were given." });
+        }
+
+        // 128 random bits: not guessable, and the list holds nothing but public YouTube video IDs.
+        var sessionId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        _memoryCache.Set(PlaySessionCacheKey(sessionId), videoIds, PlaySessionLifetime);
+
+        return Ok(new
+        {
+            sessionId,
+            videoCount = videoIds.Count,
+            firstUrl = BuildPlaySessionUrl(sessionId, 0)
+        });
+    }
+
+    /// <summary>
+    /// GET /msx/youtube/play/{sessionId}/{index} - an MSX "pages" definition for one video of a session.
+    /// The page auto-plays its video; its big full-screen item loads the next page when selected, which is
+    /// what the Next button does. The last video has no such action.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpGet("play/{sessionId}/{index:int}")]
+    public IActionResult PlaySessionPage(string sessionId, int index)
+    {
+        if (!_memoryCache.TryGetValue(PlaySessionCacheKey(sessionId), out List<string>? videoIds) ||
+            videoIds is null ||
+            index < 0 ||
+            index >= videoIds.Count)
+        {
+            return NotFound();
+        }
+
+        var fullScreenItem = new Dictionary<string, object>
+        {
+            ["layout"] = "0,0,12,6",
+            ["type"] = "default"
+        };
+
+        if (index + 1 < videoIds.Count)
+        {
+            fullScreenItem["action"] = $"content:{BuildPlaySessionUrl(sessionId, index + 1)}";
+        }
+
+        return Ok(new
+        {
+            type = "pages",
+            pages = new[]
+            {
+                new
+                {
+                    action = BuildPlayAction(videoIds[index]),
+                    items = new[] { fullScreenItem }
+                }
+            }
+        });
+    }
+
     /// <summary>GET /msx/youtube/web/channels - the saved channel libraries as plain JSON.</summary>
     [HttpGet("web/channels")]
     public IActionResult WebChannels()
@@ -820,7 +919,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         titleFooter = video.Subtitle,
         image = video.ThumbnailUrl,
         playerLabel = video.Title,
-        action = $"video:plugin:{Config.PlayerPluginUrl}?id={Uri.EscapeDataString(video.Id)}",
+        action = BuildPlayAction(video.Id),
         properties = new Dictionary<string, string>
         {
             ["button:content:icon"] = "info",
@@ -987,3 +1086,4 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         }
     }
 }
+

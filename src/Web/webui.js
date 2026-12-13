@@ -44,6 +44,9 @@
     var playerTitle = element('playerTitle');
     var optionsButton = element('optionsButton');
     var modal = element('modal');
+    var playAllButton = element('playAllButton');
+    var previousButton = element('previousButton');
+    var nextButton = element('nextButton');
 
     // URLs of the content pages visited; the last one is on screen.
     var visitedUrls = [];
@@ -235,6 +238,9 @@
         (msxPage.items || []).forEach(function (item) {
             contentGrid.appendChild(createTile(item));
         });
+
+        // "Play all" is offered whenever the page has videos (channel uploads, playlists, search results).
+        playAllButton.hidden = videosOnPage.length === 0;
     }
 
     // Material icon names do not exist on this standalone page, so a few common ones get a symbol.
@@ -388,6 +394,8 @@
         var video = videosOnPage[index];
         playerTitle.textContent = video.title;
         optionsButton.hidden = !video.panelAction;
+        previousButton.hidden = false;
+        nextButton.hidden = false;
 
         // Embedding YouTube directly fails with error 153, so load the MSX web app in the iframe and
         // give it a one-page definition that runs the same player action the MSX route uses.
@@ -411,6 +419,31 @@
         playerFrame.src = 'about:blank';
         playerOverlay.hidden = true;
     }
+
+    // "Play all": the server keeps the list of video IDs under a random session ID and serves one MSX
+    // "pages" definition per video. Each page auto-plays its video, and its full-screen item loads the
+    // next page when selected (the Next button, inside the MSX iframe).
+    function playAll() {
+        var videoIds = videosOnPage.map(function (video) { return video.id; });
+        if (videoIds.length === 0) { return; }
+
+        setStatus('Starting playback...');
+        fetchJson(apiUrl('web/playsession', { videos: videoIds.join(',') })).then(function (session) {
+            setStatus('');
+            playerTitle.textContent = 'Playing ' + session.videoCount + ' videos. When one ends, select the picture to play the next.';
+
+            // The MSX page moves between videos on its own, so this page cannot know which one is showing.
+            // Previous/Next/Options would go out of step, so they are hidden in this mode.
+            previousButton.hidden = true;
+            nextButton.hidden = true;
+            optionsButton.hidden = true;
+
+            playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') + '/?start=content:' + encodeURIComponent(session.firstUrl);
+            playerOverlay.hidden = false;
+        }).catch(function (error) { setStatus(describeError(error)); });
+    }
+
+    playAllButton.addEventListener('click', playAll);
 
     element('previousButton').addEventListener('click', function () { playVideo(currentVideoIndex - 1); });
     element('nextButton').addEventListener('click', function () { playVideo(currentVideoIndex + 1); });
