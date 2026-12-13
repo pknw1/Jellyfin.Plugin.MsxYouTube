@@ -128,7 +128,25 @@ def update_project_version(version=None,filename=None):
     return f"updated {filename} to {version}"
 
 if __name__ == "__main__":
-    argument = sys.argv[1] if len(sys.argv) > 1 else None
+    match len(sys.argv):
+        case 0:
+            argument = None
+        case 2:
+            argument = sys.argv[1]
+            description = "none"
+        case 3:
+            argument = sys.argv[1]
+            description = sys.argv[2]
+        case _:
+            display_help()
+            sys.exit(1)
+
+    print(argument)
+    print(description)
+
+    #argument = sys.argv[1] if len(sys.argv) > 1 else None
+    #description = sys.argv[2] if len(sys.argv) = 2 else "no description"
+
     print(f"Product: {product_name}")
     print(f"Version: {current_version}")
 
@@ -149,6 +167,9 @@ if __name__ == "__main__":
 
     package_project_meta = update_meta(filename=f"{BASE}/meta.json",version=new_version)
     print(package_project_meta)
+
+    branch = branch(new_version,description)
+    print(branch)
     
     print(f"updated {product_name} - see build/package for releases")
 
