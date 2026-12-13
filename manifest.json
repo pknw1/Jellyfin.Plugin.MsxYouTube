@@ -1,0 +1,24 @@
+[
+	{
+  	"category": "General",
+  	"guid": "b7e4c1a2-5d3f-4e8a-9c6b-2f1a7d8e9b30",
+  	"name": "MSX YouTube",
+  	"description": "Browse and play YouTube (search, channels, saved playlists) from Media Station X.",
+  	"overview": "Serves YouTube search, channel libraries and saved playlists to Media Station X as Formatted JSON.",
+  	"owner": "",
+  	"targetAbi": "10.11.0.0",
+  	"timestamp": "2026-12-12T00:00:00Z",
+  	"version": "0.0.1.0",
+  	"status": "Active",
+  	"autoUpdate": false,
+	"versions": [
+                {
+                    "version": "0.0.1.0",
+                    "changelog": "MVP Test Version",
+                    "targetAbi": "10.11.0.0",
+                    "sourceUrl": "https://github.com/pknw1/Jellyfin.Plugin.MsxYouTube/releases/download/v0.0.1.0/Jellyfin.Plugin.MsxYouTube_0.0.1.0.zip",
+                    "checksum": "8fecbbac4838ba5d590acfcc7df081e6",
+                    "timestamp": "2026-12-07 00:00:00"
+                }	
+	]
+}
