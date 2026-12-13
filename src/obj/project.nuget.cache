@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "YdQ6Q0A3dTs=",
+  "dgSpecHash": "kJedB5pVd0Y=",
   "success": true,
-  "projectFilePath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/Jellyfin.Plugin.MsxYouTube.csproj",
+  "projectFilePath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/Jellyfin.Plugin.MsxYouTube.csproj",
   "expectedPackageFiles": [
     "/home/ubuntu/.nuget/packages/bitfaster.caching/2.5.4/bitfaster.caching.2.5.4.nupkg.sha512",
     "/home/ubuntu/.nuget/packages/diacritics/4.0.17/diacritics.4.0.17.nupkg.sha512",

@@ -10,5 +10,8 @@
 ## 0.0.0.5
   - modify the WebUI Video playback from Youtube Embed API to use the MSX youtube.html wrapper
 
-
+## 0.0.0.6
+  - correct http:// issues
+  - modify player properties to add info button to playing media
+  - multiple select for adding videos from channel
 

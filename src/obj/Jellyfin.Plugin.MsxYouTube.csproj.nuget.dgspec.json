@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/Jellyfin.Plugin.MsxYouTube.csproj": {}
+    "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/Jellyfin.Plugin.MsxYouTube.csproj": {}
   },
   "projects": {
-    "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/Jellyfin.Plugin.MsxYouTube.csproj": {
+    "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/Jellyfin.Plugin.MsxYouTube.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/Jellyfin.Plugin.MsxYouTube.csproj",
+        "projectUniqueName": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/Jellyfin.Plugin.MsxYouTube.csproj",
         "projectName": "Jellyfin.Plugin.MsxYouTube",
-        "projectPath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/Jellyfin.Plugin.MsxYouTube.csproj",
+        "projectPath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/Jellyfin.Plugin.MsxYouTube.csproj",
         "packagesPath": "/home/ubuntu/.nuget/packages/",
-        "outputPath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v5/obj/",
+        "outputPath": "/tmp/Jellyfin.Plugin.MsxYoutube/Jellyfin.Plugin.MsxYouTube-v6/obj/",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "/home/ubuntu/.nuget/NuGet/NuGet.Config"

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Jellyfin.Plugin.MsxYouTube.Configuration;
 using MediaBrowser.Controller.Net;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -53,6 +54,15 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
+        // The static web UI files hold no data and are opened by a plain browser navigation (for example
+        // in an iframe), which carries no credentials. They are marked [AllowAnonymous]; the data
+        // endpoints they call still check the key or the Jellyfin login.
+        if (context.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+        {
+            await next();
+            return;
+        }
+
         var expectedKey = Config.AccessKey;
 
         // No access key configured: the endpoints are open, as the settings page warns.
@@ -456,8 +466,53 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     /// <summary>GET /msx/youtube/web/playlists - the saved playlists as plain JSON.</summary>
     [HttpGet("web/playlists")]
     public IActionResult WebPlaylists() => Ok(GetSavedPlaylistsSnapshot()
-        .Select(playlist => new { id = playlist.Id, name = playlist.Name, videoCount = playlist.Videos.Count })
+        .Select(playlist => new
+        {
+            id = playlist.Id,
+            name = playlist.Name,
+            videoCount = playlist.Videos.Count,
+            thumbnailUrl = playlist.Videos.FirstOrDefault()?.ThumbnailUrl ?? string.Empty
+        })
         .ToList());
+
+    /// <summary>GET /msx/youtube/web/channels - the saved channel libraries as plain JSON.</summary>
+    [HttpGet("web/channels")]
+    public IActionResult WebChannels()
+    {
+        List<SavedYouTubeChannel> channels;
+        lock (ConfigurationLock)
+        {
+            channels = Config.SavedChannels.ToList();
+        }
+
+        return Ok(channels.Select(channel => new
+        {
+            channelId = channel.ChannelId,
+            name = channel.DisplayName,
+            thumbnailUrl = channel.ThumbnailUrl
+        }));
+    }
+
+    // ---------------------------------------------------------------------
+    // Standalone web UI (open /msx/youtube/webui, e.g. in an iframe)
+    // ---------------------------------------------------------------------
+
+    /// <summary>GET /msx/youtube/webui - the "Youtube Plugin" page with channel and playlist cards.</summary>
+    [AllowAnonymous]
+    [HttpGet("webui")]
+    public IActionResult WebUiPage() => ServeEmbeddedFile("Web.webui.html", "text/html; charset=utf-8");
+
+    /// <summary>GET /msx/youtube/webui.js - the script of that page.</summary>
+    [AllowAnonymous]
+    [HttpGet("webui.js")]
+    public IActionResult WebUiScript() => ServeEmbeddedFile("Web.webui.js", "text/javascript; charset=utf-8");
+
+    private IActionResult ServeEmbeddedFile(string relativeResourceName, string contentType)
+    {
+        var assembly = typeof(Plugin).Assembly;
+        var resourceStream = assembly.GetManifestResourceStream($"{typeof(Plugin).Namespace}.{relativeResourceName}");
+        return resourceStream is null ? NotFound() : File(resourceStream, contentType);
+    }
 
     /// <summary>
     /// GET /msx/youtube/web/add?videos=ID1,ID2&amp;playlistId=... (or &amp;newPlaylistName=...)
@@ -780,15 +835,8 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     private string BuildVideoPanelAction(YouTubeListItem video)
     {
         var panelItems = new List<object>();
-        var headerItems = new List<object>();
-	var headerObject = new Dictionary<string, object>
-	{["title"] = "My Header",["type"] = "list"};
 
-	headerItems.Add(new Dictionary<string, object>
-	{ ["type"] = "button", ["layout"] = "0,0,3,1",["text"] = "test"});
-
-        headerObject["items"] = headerItems;
-	// Only offer the channel when we know it (videos saved earlier may not have it recorded).
+        // Only offer the channel when we know it (videos saved earlier may not have it recorded).
         if (!string.IsNullOrEmpty(video.ChannelId))
         {
             var channelLabel = string.IsNullOrEmpty(video.Subtitle) ? "Open channel" : $"Open channel: {video.Subtitle}";
@@ -819,7 +867,6 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         var panel = new
         {
             type = "list",
-	    header = headerObject,
             headline = video.Title,
             template = new { type = "control", layout = "0,0,6,1", color = "msx-glass" },
             items = panelItems
