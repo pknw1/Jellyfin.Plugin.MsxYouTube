@@ -1,0 +1,339 @@
+4d3
+< using MediaBrowser.Controller.Net;
+11,12c10
+< /// Serves YouTube content as MSX Formatted JSON. The same endpoints feed both Media Station X
+< /// and the in-Jellyfin browser page (which renders this JSON itself).
+---
+> /// Serves YouTube content to Media Station X as Formatted JSON.
+19c17
+< public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
+---
+> public class MsxYouTubeController : ControllerBase, IActionFilter
+24,26d21
+<     // When a keyword filter is active, scan up to this many YouTube pages to fill one result page.
+<     private const int MaxPagesScannedWhenFiltering = 5;
+< 
+31,35d25
+<     private readonly IAuthorizationContext _authorizationContext;
+< 
+<     // True when this request was authorised with the access key, so links we generate must carry it too.
+<     // (Requests from a logged-in Jellyfin user need no key, and get links without one.)
+<     private bool _linksNeedAccessKey;
+37c27
+<     public MsxYouTubeController(YouTubeApiClient youTube, IAuthorizationContext authorizationContext)
+---
+>     public MsxYouTubeController(YouTubeApiClient youTube)
+40d29
+<         _authorizationContext = authorizationContext;
+46c35
+<     // Access control: a valid ?key=<AccessKey>, OR a logged-in Jellyfin user
+---
+>     // Access control: every request must carry ?key=<AccessKey> (if one is set)
+49c38
+<     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+---
+>     public void OnActionExecuting(ActionExecutingContext context)
+51,71c40,45
+<         var expectedKey = Config.AccessKey;
+< 
+<         // No access key configured: the endpoints are open, as the settings page warns.
+<         if (string.IsNullOrEmpty(expectedKey))
+<         {
+<             _linksNeedAccessKey = false;
+<             await next();
+<             return;
+<         }
+< 
+<         string providedKey = Request.Query["key"].ToString();
+<         var keyMatches = CryptographicOperations.FixedTimeEquals(
+<             Encoding.UTF8.GetBytes(providedKey),
+<             Encoding.UTF8.GetBytes(expectedKey));
+< 
+<         if (keyMatches)
+<         {
+<             _linksNeedAccessKey = true;
+<             await next();
+<             return;
+<         }
+---
+> 	return;
+>         //var expectedKey = Config.AccessKey;
+>         //if (string.IsNullOrEmpty(expectedKey))
+>         //{
+>         //    return;
+>         //}
+73,78c47,50
+<         if (await IsJellyfinUserAuthenticatedAsync())
+<         {
+<             _linksNeedAccessKey = false;
+<             await next();
+<             return;
+<         }
+---
+>         //string providedKey = Request.Query["key"].ToString();
+>         //var keyMatches = CryptographicOperations.FixedTimeEquals(
+>         //    Encoding.UTF8.GetBytes(providedKey),
+>         //    Encoding.UTF8.GetBytes(expectedKey));
+80c52,55
+<         context.Result = new UnauthorizedResult();
+---
+>         //if (!keyMatches)
+>         //{
+>         //    context.Result = new UnauthorizedResult();
+>         //}
+83c58
+<     private async Task<bool> IsJellyfinUserAuthenticatedAsync()
+---
+>     public void OnActionExecuted(ActionExecutedContext context)
+85,94d59
+<         try
+<         {
+<             var authorizationInfo = await _authorizationContext.GetAuthorizationInfo(Request.HttpContext);
+<             return authorizationInfo.IsAuthenticated;
+<         }
+<         catch (Exception)
+<         {
+<             // An invalid or expired token can throw; treat that as "not logged in".
+<             return false;
+<         }
+101c66
+<     /// <summary>GET /msx/youtube/start - the page to open from MSX or the Jellyfin browser.</summary>
+---
+>     /// <summary>GET /msx/youtube/start - the page to open from MSX.</summary>
+127d91
+<         [FromQuery] VideoFilterQuery filterQuery,
+142d105
+<             var typeName = searchType.ToString().ToLowerInvariant();
+144,166c107
+<             // Keyword filters only make sense for lists of videos. A search costs 100 quota units,
+<             // so when filtering we only look at one page of results at a time.
+<             var isVideoSearch = searchType == YouTubeSearchType.Video;
+<             var filter = isVideoSearch ? filterQuery.ToFilter() : VideoTitleFilter.None;
+< 
+<             var page = await GetFilteredPageAsync(
+<                 token => _youTube.SearchAsync(searchType, q, token, cancellationToken),
+<                 filter,
+<                 pageToken,
+<                 maxPagesToScan: 1);
+< 
+<             if (page.Items.Count == 0 && !filter.IsActive)
+<             {
+<                 return ErrorPage($"No {typeName}s found for \"{q}\".");
+<             }
+< 
+<             var tiles = new List<object>();
+<             if (isVideoSearch && string.IsNullOrEmpty(pageToken))
+<             {
+<                 tiles.AddRange(BuildFilterTiles("search", filter, ("type", typeName), ("q", q)));
+<             }
+< 
+<             tiles.AddRange(page.Items.Select(item => SearchResultTile(searchType, item)));
+---
+>             var page = await _youTube.SearchAsync(searchType, q, pageToken, cancellationToken);
+167a109
+>             var tiles = page.Items.Select(item => SearchResultTile(searchType, item)).ToList();
+170,174c112
+<                 var nextPageParameters = new (string Name, string? Value)[] { ("type", typeName), ("q", q) }
+<                     .Concat(filter.ToQueryParameters())
+<                     .Append(("pageToken", page.NextPageToken))
+<                     .ToArray();
+<                 tiles.Add(NextPageTile(BuildUrl("search", nextPageParameters)));
+---
+>                 tiles.Add(NextPageTile(BuildUrl("search", ("type", searchType.ToString().ToLowerInvariant()), ("q", q), ("pageToken", page.NextPageToken))));
+177c115,117
+<             return MsxPage(FilteredHeadline($"Results for \"{q}\"", filter), tiles);
+---
+>             return tiles.Count == 0
+>                 ? ErrorPage($"No {searchType.ToString().ToLowerInvariant()}s found for \"{q}\".")
+>                 : MsxPage($"Results for \"{q}\"", tiles);
+209d148
+<         [FromQuery] VideoFilterQuery filterQuery,
+228,230d166
+<                 $"channel/{channelId}",
+<                 new (string Name, string? Value)[] { ("name", name), ("thumb", thumb) },
+<                 filterQuery.ToFilter(),
+232a169
+>                 nextToken => BuildUrl($"channel/{channelId}", ("name", name), ("thumb", thumb), ("pageToken", nextToken)),
+300d236
+<         [FromQuery] VideoFilterQuery filterQuery,
+305,307d240
+<             $"ytplaylist/{playlistId}",
+<             new (string Name, string? Value)[] { ("name", name) },
+<             filterQuery.ToFilter(),
+309a243
+>             nextToken => BuildUrl($"ytplaylist/{playlistId}", ("name", name), ("pageToken", nextToken)),
+352c286
+<         return SavedPlaylistPage(newPlaylistId, manageMode: false, VideoTitleFilter.None);
+---
+>         return SavedPlaylistPage(newPlaylistId, manageMode: false);
+357,361c291,292
+<     public IActionResult SavedPlaylist(
+<         string playlistId,
+<         [FromQuery] VideoFilterQuery filterQuery,
+<         [FromQuery] bool manage = false) =>
+<         SavedPlaylistPage(playlistId, manage, filterQuery.ToFilter());
+---
+>     public IActionResult SavedPlaylist(string playlistId, [FromQuery] bool manage = false) =>
+>         SavedPlaylistPage(playlistId, manage);
+397c328
+<             return SavedPlaylistPage(playlistId, manageMode: false, VideoTitleFilter.None);
+---
+>             return SavedPlaylistPage(playlistId, manageMode: false);
+407c338
+<         return SavedPlaylistPage(playlistId, manageMode: true, VideoTitleFilter.None);
+---
+>         return SavedPlaylistPage(playlistId, manageMode: true);
+418c349
+<     private IActionResult SavedPlaylistPage(string playlistId, bool manageMode, VideoTitleFilter filter)
+---
+>     private IActionResult SavedPlaylistPage(string playlistId, bool manageMode)
+437c368
+<             // In manage mode, selecting a video removes it from the playlist (filters are not applied).
+---
+>             // In manage mode, selecting a video removes it from the playlist.
+452c383
+<         tiles.AddRange(BuildFilterTiles($"myplaylist/{playlistId}", filter));
+---
+>         tiles.AddRange(videos.Select(video => VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, string.Empty))));
+454,531c385
+<         var visibleVideos = videos.Where(video => filter.Matches(video.Title)).ToList();
+<         tiles.AddRange(visibleVideos.Select(video =>
+<             VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, string.Empty))));
+< 
+<         if (visibleVideos.Count == 0 && filter.IsActive)
+<         {
+<             tiles.Add(MenuTile("No videos match the filters (select to clear)", "info", ContentAction($"myplaylist/{playlistId}")));
+<         }
+< 
+<         return MsxPage(FilteredHeadline(playlist.Name, filter), tiles);
+<     }
+< 
+<     // ---------------------------------------------------------------------
+<     // Keyword filters
+<     // ---------------------------------------------------------------------
+< 
+<     /// <summary>
+<     /// The tiles that let the user narrow a video list by title keywords. Each "add" tile opens the
+<     /// keyboard, then reloads the same page with the new keyword merged into the existing lists.
+<     /// </summary>
+<     /// <param name="path">The route of the list page (e.g. "channel/UC123").</param>
+<     /// <param name="filter">The filter currently applied.</param>
+<     /// <param name="listParameters">The page's own parameters (name, thumb, type, q...) to preserve.</param>
+<     private List<object> BuildFilterTiles(
+<         string path,
+<         VideoTitleFilter filter,
+<         params (string Name, string? Value)[] listParameters)
+<     {
+<         var parametersWithFilter = listParameters.Concat(filter.ToQueryParameters()).ToArray();
+< 
+<         var tiles = new List<object>
+<         {
+<             MenuTile("Only titles containing...", "filter-list", BuildInputAction(path, "addinc", "Only show titles containing", parametersWithFilter)),
+<             MenuTile("Hide titles containing...", "block", BuildInputAction(path, "addexc", "Hide titles containing", parametersWithFilter))
+<         };
+< 
+<         if (filter.IsActive)
+<         {
+<             tiles.Add(MenuTile($"Clear filters ({filter.Describe()})", "clear", ContentAction(path, listParameters)));
+<         }
+< 
+<         return tiles;
+<     }
+< 
+<     private static string FilteredHeadline(string headline, VideoTitleFilter filter) =>
+<         filter.IsActive ? $"{headline} (filtered)" : headline;
+< 
+<     /// <summary>
+<     /// Fetches a page and applies the filter. YouTube returns pages before we can filter them, so
+<     /// while a filter is active we keep reading further pages (up to a limit) until one result page is full.
+<     /// The returned token always continues exactly where scanning stopped, so no videos are skipped.
+<     /// </summary>
+<     private static async Task<YouTubePage> GetFilteredPageAsync(
+<         Func<string?, Task<YouTubePage>> fetchPage,
+<         VideoTitleFilter filter,
+<         string? pageToken,
+<         int maxPagesToScan)
+<     {
+<         if (!filter.IsActive)
+<         {
+<             return await fetchPage(pageToken);
+<         }
+< 
+<         var wantedItemCount = Math.Clamp(Config.ResultsPerPage, 1, 50);
+<         var matchingItems = new List<YouTubeListItem>();
+<         var nextToken = pageToken;
+<         var pagesScanned = 0;
+< 
+<         do
+<         {
+<             var page = await fetchPage(nextToken);
+<             pagesScanned++;
+<             matchingItems.AddRange(page.Items.Where(item => filter.Matches(item.Title)));
+<             nextToken = page.NextPageToken;
+<         }
+<         while (nextToken is not null && matchingItems.Count < wantedItemCount && pagesScanned < maxPagesToScan);
+< 
+<         return new YouTubePage(matchingItems, nextToken);
+---
+>         return MsxPage(playlist.Name, tiles);
+538c392
+<     /// <summary>Builds a page of video tiles from a YouTube playlist, with filter tiles and a "Next page" tile.</summary>
+---
+>     /// <summary>Builds a page of video tiles from a YouTube playlist, with optional "Next page" tile.</summary>
+542,544d395
+<         string path,
+<         (string Name, string? Value)[] listParameters,
+<         VideoTitleFilter filter,
+546a398
+>         Func<string, string> buildNextPageUrl,
+549,553c401
+<         var page = await GetFilteredPageAsync(
+<             token => _youTube.GetPlaylistVideosAsync(playlistId, token, cancellationToken),
+<             filter,
+<             pageToken,
+<             MaxPagesScannedWhenFiltering);
+---
+>         var page = await _youTube.GetPlaylistVideosAsync(playlistId, pageToken, cancellationToken);
+556,560d403
+<         if (string.IsNullOrEmpty(pageToken))
+<         {
+<             tiles.AddRange(BuildFilterTiles(path, filter, listParameters));
+<         }
+< 
+563,567d405
+<         if (page.Items.Count == 0 && filter.IsActive)
+<         {
+<             tiles.Add(MenuTile("No videos match the filters (select to clear)", "info", ContentAction(path, listParameters)));
+<         }
+< 
+570,575c408
+<             // Carry the filter into the next page so it stays applied while paging.
+<             var nextPageParameters = listParameters
+<                 .Concat(filter.ToQueryParameters())
+<                 .Append(("pageToken", page.NextPageToken))
+<                 .ToArray();
+<             tiles.Add(NextPageTile(BuildUrl(path, nextPageParameters)));
+---
+>             tiles.Add(NextPageTile(buildNextPageUrl(page.NextPageToken)));
+578c411
+<         return MsxPage(FilteredHeadline(headline, filter), tiles);
+---
+>         return MsxPage(headline, tiles);
+593c426
+<     private static object NextPageTile(string nextPageUrl) =>
+---
+>     private object NextPageTile(string nextPageUrl) =>
+611c444
+<     /// <summary>Runs a handler and turns expected failures into a readable page instead of an HTTP error.</summary>
+---
+>     /// <summary>Runs a handler and turns expected failures into a readable MSX page instead of an HTTP error.</summary>
+634c467
+<     /// <summary>Builds an absolute URL to one of our endpoints, adding the access key only if this request used it.</summary>
+---
+>     /// <summary>Builds an absolute URL to one of our endpoints, appending the access key.</summary>
+646c479
+<         if (_linksNeedAccessKey)
+---
+>         if (!string.IsNullOrEmpty(Config.AccessKey))
+684d516
+< 

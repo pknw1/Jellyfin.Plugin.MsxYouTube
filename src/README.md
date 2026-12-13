@@ -37,10 +37,21 @@ Dashboard > Plugins > MSX YouTube:
 ## Using it
 
 **In MSX:** open the start address as a content address (for example
-`http://msx.benzac.de/?start=content:<start address>` while testing), or add it to your own MSX menu.
+`https://msx.benzac.de/?start=content:<start address>` while testing), or add it to your own MSX menu.
 
 **In Jellyfin:** open `#/configurationpage?name=MsxYouTubeBrowser` (there is a link on the settings
 page), or tick the side-menu option. Logged-in Jellyfin users need no access key there.
+
+**Video options panel:** every video tile carries an "info" button (MSX shows it while watching,
+the Jellyfin browser shows it on the tile and as "Options" in the player). It opens a panel to open the
+video's channel or save the video to any saved playlist. Videos saved before channels were recorded
+have no "Open channel" entry until they are added again.
+
+**Selecting several videos (Jellyfin browser):** press "Select videos", tick videos (the selection
+survives paging), then "Add to playlist..." to pick a playlist or create a new one.
+
+**Settings in the browser page:** administrators get an expandable "Settings" section at the bottom
+of the browser page with every option, plus a link to the full settings page.
 
 **Keyword filters:** on any list of videos (channel uploads, public playlists, saved playlists,
 video search results) the first page has two tiles:
@@ -64,6 +75,9 @@ one page of results (1 quota unit each for channels/playlists; video search scan
 | `/msx/youtube/ytplaylist/{id}` | A public YouTube playlist |
 | `/msx/youtube/playlists` | Saved playlists (+ create) |
 | `/msx/youtube/myplaylist/{id}` | A saved playlist (+ add link, edit) |
+| `/msx/youtube/myplaylist/{id}/addvideo?video=` | Save one video (answers with a panel) |
+| `/msx/youtube/web/playlists` | Playlists as JSON (used by the Jellyfin browser) |
+| `/msx/youtube/web/add?videos=a,b&playlistId=` or `&newPlaylistName=` | Add several videos |
 
 List pages also accept `inc=` and `exc=` (comma-separated keywords). Access is granted by a
 valid `?key=` or by a logged-in Jellyfin user.
@@ -74,5 +88,10 @@ valid `?key=` or by a logged-in Jellyfin user.
 - Saved channels and playlists are stored in the plugin's XML configuration file.
 - Any logged-in Jellyfin user can use the in-app browser, and so can spend your YouTube quota.
 - Some videos disallow embedding and will not play.
-- Playback in MSX uses `video:plugin:http://msx.benzac.de/plugins/youtube.html?id=...`.
+- In the Jellyfin browser, videos play inside an iframe of the MSX web app (setting: "MSX web app
+  address"), because embedding YouTube directly from a Jellyfin page fails with error 153. The
+  player page (setting: "MSX YouTube player page") must be one MSX can load.
+- To run the endpoints without any access check, clear the Access key in settings. The code
+  should not need editing for that.
+- Playback in MSX uses `video:plugin:https://msx.benzac.de/plugins/youtube.html?id=...`.
   Change the player page URL in settings if you host your own copy.

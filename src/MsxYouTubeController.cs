@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Jellyfin.Plugin.MsxYouTube.Configuration;
 using MediaBrowser.Controller.Net;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -19,7 +21,7 @@ namespace Jellyfin.Plugin.MsxYouTube;
 public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 {
     // MSX's own input page (on-screen keyboard); it calls our URL with {INPUT} replaced.
-    private const string InputPluginUrl = "http://msx.benzac.de/interaction/input.html";
+    private const string InputPluginUrl = "https://msx.benzac.de/interaction/input.html";
 
     // When a keyword filter is active, scan up to this many YouTube pages to fill one result page.
     private const int MaxPagesScannedWhenFiltering = 5;
@@ -46,6 +48,9 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     // Access control: a valid ?key=<AccessKey>, OR a logged-in Jellyfin user
     // ---------------------------------------------------------------------
 
+    // [NonAction] stops MVC from treating this public filter method as a routable action
+    // (which caused the "more than one parameter bound from body" startup error).
+    [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var expectedKey = Config.AccessKey;
@@ -230,7 +235,8 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
                 filterQuery.ToFilter(),
                 pageToken,
                 leadingTiles,
-                cancellationToken);
+                cancellationToken,
+                defaultChannelId: channelId);
         });
 
     /// <summary>GET /msx/youtube/channels - the saved "Channel" libraries.</summary>
@@ -389,7 +395,9 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
                     {
                         VideoId = video.Id,
                         Title = video.Title,
-                        ThumbnailUrl = video.ThumbnailUrl
+                        ThumbnailUrl = video.ThumbnailUrl,
+                        ChannelId = video.ChannelId,
+                        ChannelTitle = video.Subtitle
                     });
                 }
             });
@@ -413,6 +421,170 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     {
         UpdateConfiguration(config => config.SavedPlaylists.RemoveAll(p => p.Id == playlistId));
         return SavedPlaylists();
+    }
+
+    /// <summary>
+    /// GET /msx/youtube/myplaylist/{playlistId}/addvideo?video=VIDEO_ID
+    /// Used by the "Save to ..." entries of the video panel; answers with a small confirmation panel.
+    /// </summary>
+    [HttpGet("myplaylist/{playlistId}/addvideo")]
+    public Task<IActionResult> AddVideoFromPanel(
+        string playlistId,
+        [FromQuery] string video,
+        CancellationToken cancellationToken) =>
+        RunSafelyAsync(
+            async () =>
+            {
+                var result = await AddVideosToPlaylistAsync(playlistId, null, new[] { video }, cancellationToken);
+                if (result is null)
+                {
+                    return ErrorPage("That playlist no longer exists.", asPanel: true);
+                }
+
+                var message = result.AddedCount > 0
+                    ? $"Saved to {result.PlaylistName}"
+                    : $"Already in {result.PlaylistName}";
+
+                return MsxPanel("Playlist", new List<object> { new { icon = "check", label = message, action = "back" } });
+            },
+            asPanel: true);
+
+    // ---------------------------------------------------------------------
+    // JSON endpoints for the in-Jellyfin browser (multi-select "add to playlist")
+    // ---------------------------------------------------------------------
+
+    /// <summary>GET /msx/youtube/web/playlists - the saved playlists as plain JSON.</summary>
+    [HttpGet("web/playlists")]
+    public IActionResult WebPlaylists() => Ok(GetSavedPlaylistsSnapshot()
+        .Select(playlist => new { id = playlist.Id, name = playlist.Name, videoCount = playlist.Videos.Count })
+        .ToList());
+
+    /// <summary>
+    /// GET /msx/youtube/web/add?videos=ID1,ID2&amp;playlistId=... (or &amp;newPlaylistName=...)
+    /// Adds several videos to an existing playlist, or to a new one created on the spot.
+    /// </summary>
+    [HttpGet("web/add")]
+    public async Task<IActionResult> WebAddVideos(
+        [FromQuery] string? videos,
+        [FromQuery] string? playlistId,
+        [FromQuery] string? newPlaylistName,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(playlistId) && string.IsNullOrWhiteSpace(newPlaylistName))
+        {
+            return BadRequest(new { error = "Choose a playlist, or give a name for a new one." });
+        }
+
+        var videoIds = (videos ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        try
+        {
+            var result = await AddVideosToPlaylistAsync(playlistId, newPlaylistName, videoIds, cancellationToken);
+            if (result is null)
+            {
+                return NotFound(new { error = "That playlist no longer exists." });
+            }
+
+            return Ok(new { playlistId = result.PlaylistId, playlistName = result.PlaylistName, addedCount = result.AddedCount });
+        }
+        catch (InvalidOperationException problem)
+        {
+            return BadRequest(new { error = problem.Message });
+        }
+        catch (HttpRequestException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "YouTube request failed. Check the API key and daily quota." });
+        }
+    }
+
+    private sealed record AddToPlaylistResult(string PlaylistId, string PlaylistName, int AddedCount);
+
+    /// <summary>
+    /// Adds videos (up to 50) to an existing playlist, or to a newly created one when no playlist ID is given.
+    /// Titles, thumbnails and channels come from a single YouTube lookup. Returns null if the playlist is gone.
+    /// </summary>
+    private async Task<AddToPlaylistResult?> AddVideosToPlaylistAsync(
+        string? playlistId,
+        string? newPlaylistName,
+        IEnumerable<string> videoIdsOrLinks,
+        CancellationToken cancellationToken)
+    {
+        var videoIds = videoIdsOrLinks
+            .Select(YouTubeApiClient.ExtractVideoId)
+            .OfType<string>()
+            .Distinct()
+            .Take(50)
+            .ToList();
+
+        if (videoIds.Count == 0)
+        {
+            throw new InvalidOperationException("No valid video IDs were given.");
+        }
+
+        // Check the target first so we do not spend quota on a playlist that no longer exists.
+        var addToExisting = !string.IsNullOrWhiteSpace(playlistId);
+        if (addToExisting && GetSavedPlaylistsSnapshot().All(playlist => playlist.Id != playlistId))
+        {
+            return null;
+        }
+
+        var lookup = await _youTube.GetVideosAsync(videoIds, cancellationToken);
+
+        AddToPlaylistResult? result = null;
+        UpdateConfiguration(config =>
+        {
+            SavedYouTubePlaylist? playlist;
+            if (addToExisting)
+            {
+                playlist = config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
+            }
+            else
+            {
+                playlist = new SavedYouTubePlaylist
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = newPlaylistName!.Trim()
+                };
+                config.SavedPlaylists.Add(playlist);
+            }
+
+            if (playlist is null)
+            {
+                return;
+            }
+
+            var addedCount = 0;
+            foreach (var video in lookup.Items)
+            {
+                if (playlist.Videos.Any(existing => existing.VideoId == video.Id))
+                {
+                    continue;
+                }
+
+                playlist.Videos.Add(new SavedYouTubeVideo
+                {
+                    VideoId = video.Id,
+                    Title = video.Title,
+                    ThumbnailUrl = video.ThumbnailUrl,
+                    ChannelId = video.ChannelId,
+                    ChannelTitle = video.Subtitle
+                });
+                addedCount++;
+            }
+
+            result = new AddToPlaylistResult(playlist.Id, playlist.Name, addedCount);
+        });
+
+        return result;
+    }
+
+    /// <summary>A copy of the saved playlists, safe to loop over while other requests change them.</summary>
+    private static List<SavedYouTubePlaylist> GetSavedPlaylistsSnapshot()
+    {
+        lock (ConfigurationLock)
+        {
+            return Config.SavedPlaylists.ToList();
+        }
     }
 
     private IActionResult SavedPlaylistPage(string playlistId, bool manageMode, VideoTitleFilter filter)
@@ -453,7 +625,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 
         var visibleVideos = videos.Where(video => filter.Matches(video.Title)).ToList();
         tiles.AddRange(visibleVideos.Select(video =>
-            VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, string.Empty))));
+            VideoTile(new YouTubeListItem(video.VideoId, video.Title, video.ThumbnailUrl, video.ChannelTitle, video.ChannelId))));
 
         if (visibleVideos.Count == 0 && filter.IsActive)
         {
@@ -544,7 +716,8 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         VideoTitleFilter filter,
         string? pageToken,
         List<object> leadingTiles,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? defaultChannelId = null)
     {
         var page = await GetFilteredPageAsync(
             token => _youTube.GetPlaylistVideosAsync(playlistId, token, cancellationToken),
@@ -558,7 +731,11 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             tiles.AddRange(BuildFilterTiles(path, filter, listParameters));
         }
 
-        tiles.AddRange(page.Items.Select(VideoTile));
+        // If YouTube did not say who uploaded a video, assume the channel we are browsing.
+        tiles.AddRange(page.Items.Select(video =>
+            VideoTile(string.IsNullOrEmpty(video.ChannelId) && defaultChannelId is not null
+                ? video with { ChannelId = defaultChannelId }
+                : video)));
 
         if (page.Items.Count == 0 && filter.IsActive)
         {
@@ -578,15 +755,88 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         return MsxPage(FilteredHeadline(headline, filter), tiles);
     }
 
-    /// <summary>A tile that plays a video through MSX's YouTube iframe player plugin.</summary>
+    /// <summary>
+    /// A tile that plays a video through MSX's YouTube iframe player plugin. It also carries an
+    /// "info" button (shown while watching) that opens a panel with options for this video.
+    /// </summary>
     private object VideoTile(YouTubeListItem video) => new
     {
         title = video.Title,
         titleFooter = video.Subtitle,
         image = video.ThumbnailUrl,
         playerLabel = video.Title,
-        action = $"video:plugin:{Config.PlayerPluginUrl}?id={Uri.EscapeDataString(video.Id)}"
+        action = $"video:plugin:{Config.PlayerPluginUrl}?id={Uri.EscapeDataString(video.Id)}",
+        properties = new Dictionary<string, string>
+        {
+            ["button:content:icon"] = "info",
+            ["button:content:action"] = BuildVideoPanelAction(video)
+        }
     };
+
+    /// <summary>
+    /// Builds the "panel:json:..." action for a video: a side panel offering "open the channel" and
+    /// "save to playlist X" for every saved playlist. The panel is embedded in the action as base64 JSON.
+    /// </summary>
+    private string BuildVideoPanelAction(YouTubeListItem video)
+    {
+        var panelItems = new List<object>();
+        var headerItems = new List<object>();
+	var headerObject = new Dictionary<string, object>
+	{["title"] = "My Header",["type"] = "list"};
+
+	headerItems.Add(new Dictionary<string, object>
+	{ ["type"] = "button", ["layout"] = "0,0,3,1",["text"] = "test"});
+
+        headerObject["items"] = headerItems;
+	// Only offer the channel when we know it (videos saved earlier may not have it recorded).
+        if (!string.IsNullOrEmpty(video.ChannelId))
+        {
+            var channelLabel = string.IsNullOrEmpty(video.Subtitle) ? "Open channel" : $"Open channel: {video.Subtitle}";
+            panelItems.Add(new
+            {
+                icon = "subscriptions",
+                label = channelLabel,
+                action = ContentAction($"channel/{video.ChannelId}", ("name", video.Subtitle))
+            });
+        }
+
+        // One "save" entry per playlist; each loads a small confirmation panel from our server.
+        foreach (var playlist in GetSavedPlaylistsSnapshot())
+        {
+            panelItems.Add(new
+            {
+                icon = "playlist-add",
+                label = $"Save to {playlist.Name}",
+                action = $"panel:{BuildUrl($"myplaylist/{playlist.Id}/addvideo", ("video", video.Id))}"
+            });
+        }
+
+        if (GetSavedPlaylistsSnapshot().Count == 0)
+        {
+            panelItems.Add(new { icon = "info", label = "No playlists yet - create one under My playlists", action = "back" });
+        }
+
+        var panel = new
+        {
+            type = "list",
+	    header = headerObject,
+            headline = video.Title,
+            template = new { type = "control", layout = "0,0,6,1", color = "msx-glass" },
+            items = panelItems
+        };
+
+        var panelJson = JsonSerializer.Serialize(panel);
+        return "panel:json:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(panelJson));
+    }
+
+    /// <summary>Wraps items in MSX Formatted JSON for a side panel.</summary>
+    private IActionResult MsxPanel(string headline, List<object> items) => Ok(new
+    {
+        type = "list",
+        headline,
+        template = new { type = "control", layout = "0,0,6,1", color = "msx-glass" },
+        items
+    });
 
     private static object MenuTile(string title, string icon, string action) => new { title, icon, action };
 
@@ -597,19 +847,28 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     private IActionResult MsxPage(string headline, List<object> items) => Ok(new
     {
         type = "list",
+
+        // Not an MSX property: read only by the in-Jellyfin browser page, which wraps videos
+        // in an MSX iframe (embedding YouTube directly gives error 153).
+        msxWebAppUrl = Config.MsxWebAppUrl,
         headline,
         template = new { type = "separate", layout = "0,0,4,3", color = "msx-glass" },
         items
     });
 
-    /// <summary>Shows a message as a single tile that returns to the start page.</summary>
-    private IActionResult ErrorPage(string message) => MsxPage("YouTube", new List<object>
-    {
-        MenuTile(message, "info", ContentAction("start"))
-    });
+    /// <summary>
+    /// Shows a message as a single tile that returns to the start page,
+    /// or, when requested from a panel, as a one-line panel that closes itself.
+    /// </summary>
+    private IActionResult ErrorPage(string message, bool asPanel = false) => asPanel
+        ? MsxPanel("YouTube", new List<object> { new { icon = "info", label = message, action = "back" } })
+        : MsxPage("YouTube", new List<object>
+        {
+            MenuTile(message, "info", ContentAction("start"))
+        });
 
     /// <summary>Runs a handler and turns expected failures into a readable page instead of an HTTP error.</summary>
-    private async Task<IActionResult> RunSafelyAsync(Func<Task<IActionResult>> handler)
+    private async Task<IActionResult> RunSafelyAsync(Func<Task<IActionResult>> handler, bool asPanel = false)
     {
         try
         {
@@ -617,11 +876,11 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         }
         catch (InvalidOperationException problem)
         {
-            return ErrorPage(problem.Message);
+            return ErrorPage(problem.Message, asPanel);
         }
         catch (HttpRequestException youTubeError)
         {
-            return ErrorPage($"YouTube request failed ({(int?)youTubeError.StatusCode}). Check the API key and daily quota.");
+            return ErrorPage($"YouTube request failed ({(int?)youTubeError.StatusCode}). Check the API key and daily quota.", asPanel);
         }
     }
 
