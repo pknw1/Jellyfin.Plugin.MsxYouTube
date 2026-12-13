@@ -5,6 +5,7 @@ import os
 import sys
 import json
 import subprocess
+import zipfile
 import xml.etree.ElementTree as ET
 
 from dotenv import load_dotenv
@@ -93,6 +94,18 @@ def update_meta(version=None,filename=None):
 
     return f"{filename} updated to {version}"
 
+def create_zip(version=None):
+    product = str(version).split('.')[0]
+    major = str(version).split('.')[1]
+    subprocess.run(["mkdir", "-p", f"build/releases/download/{product}.{major}/v{version}/"],check=True)
+    with zipfile.ZipFile(f"build/releases/download/{product}.{major}/v{version}/{APP_NAME}_{version}.zip", "w", zipfile.ZIP_DEFLATED) as zipf:
+        for root, dirs, files in os.walk(f"build/package/{APP_NAME}_{version}/"):
+            for filename in files:
+                filepath = os.path.join(root, filename)
+                # Store filename only, without folder paths
+                zipf.write(filepath, arcname=filename)
+
+    return f"created build/releases/download/{product}.{major}/v{version}/{APP_NAME}_{version}.zip"
 
 def update_version(argument=None):
     match = re.search(r"(\d+)\.(\d+)\.(\d+)\.(\d+)\s*$", current_version, re.MULTILINE)
@@ -167,6 +180,8 @@ if __name__ == "__main__":
 
     package_project_meta = update_meta(filename=f"{BASE}/meta.json",version=new_version)
     print(package_project_meta)
+
+    print(create_zip(version=new_version))
 
     branch = branch(new_version,description)
     print(branch)
