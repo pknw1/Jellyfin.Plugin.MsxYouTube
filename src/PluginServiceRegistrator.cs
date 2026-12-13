@@ -14,5 +14,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         // Singleton so the in-memory response cache is shared between requests.
         serviceCollection.AddSingleton<YouTubeApiClient>();
+
+        // One store for everyone: it keeps each user's data in a separate file.
+        serviceCollection.AddSingleton<UserDataStore>();
     }
 }

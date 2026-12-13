@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Jellyfin.Plugin.MsxYouTube")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.0.0.7")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+2f33fb9f02ed24c07f3b0bc47f2c7020a4ffeaf7")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b1be04e7dd21687799497d340fd54da78431113a")]
 [assembly: System.Reflection.AssemblyProductAttribute("Jellyfin.Plugin.MsxYouTube")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Jellyfin.Plugin.MsxYouTube")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

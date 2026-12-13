@@ -28,35 +28,58 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     // When a keyword filter is active, scan up to this many YouTube pages to fill one result page.
     private const int MaxPagesScannedWhenFiltering = 5;
 
-    // Guards read-modify-write cycles on the saved channels/playlists.
-    private static readonly object ConfigurationLock = new();
-
     // "Play all" sessions: a random ID maps to the list of video IDs to play in order.
     private const int MaxPlaySessionVideos = 200;
     private static readonly TimeSpan PlaySessionLifetime = TimeSpan.FromHours(12);
 
     private readonly YouTubeApiClient _youTube;
+    private readonly UserDataStore _userStore;
     private readonly IAuthorizationContext _authorizationContext;
     private readonly IMemoryCache _memoryCache;
 
-    // True when this request was authorised with the access key, so links we generate must carry it too.
-    // (Requests from a logged-in Jellyfin user need no key, and get links without one.)
+    // Who this request is for. Set by the access check before any action runs. (Not set for the anonymous
+    // static-file and "play session" actions, which never need it.)
+    private Guid _userId;
+    private UserData? _user;
+
+    // True when the user was identified by the access key in the address (Media Station X). Links we generate
+    // must then carry that key too. A user identified by their Jellyfin login needs no key in links.
     private bool _linksNeedAccessKey;
+
+    // True when the user is signed in to Jellyfin. Only then may they read or change their settings,
+    // so a key that leaked from a TV address cannot be used to read or change the API key.
+    private bool _signedInToJellyfin;
 
     public MsxYouTubeController(
         YouTubeApiClient youTube,
+        UserDataStore userStore,
         IAuthorizationContext authorizationContext,
         IMemoryCache memoryCache)
     {
         _youTube = youTube;
+        _userStore = userStore;
         _authorizationContext = authorizationContext;
         _memoryCache = memoryCache;
     }
 
+    /// <summary>The server-wide (administrator) settings.</summary>
     private static PluginConfiguration Config => Plugin.Instance!.Configuration;
 
+    /// <summary>The data of the user this request is for.</summary>
+    private UserData CurrentUser => _user ?? throw new InvalidOperationException("This request is not tied to a user.");
+
+    private UserSettings Settings => CurrentUser.Settings;
+
+    /// <summary>
+    /// The YouTube key and page size to use for this request: the user's own key, or the administrator's
+    /// shared key if the user has not set one.
+    /// </summary>
+    private YouTubeAccess YouTubeAccessForUser => new(
+        !string.IsNullOrWhiteSpace(Settings.YouTubeApiKey) ? Settings.YouTubeApiKey : Config.SharedYouTubeApiKey,
+        Math.Clamp(Settings.ResultsPerPage, 1, 50));
+
     // ---------------------------------------------------------------------
-    // Access control: a valid ?key=<AccessKey>, OR a logged-in Jellyfin user
+    // Access control: every request must identify a user, by access key or by Jellyfin login
     // ---------------------------------------------------------------------
 
     // [NonAction] stops MVC from treating this public filter method as a routable action
@@ -64,40 +87,34 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        // The static web UI files hold no data and are opened by a plain browser navigation (for example
-        // in an iframe), which carries no credentials. They are marked [AllowAnonymous]; the data
-        // endpoints they call still check the key or the Jellyfin login.
+        // The static web UI files and the "play session" pages hold no personal data and are opened without
+        // credentials (an iframe navigation, or Media Station X itself). They are marked [AllowAnonymous];
+        // the data endpoints still identify a user.
         if (context.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
         {
             await next();
             return;
         }
 
-        var expectedKey = Config.AccessKey;
-
-        // No access key configured: the endpoints are open, as the settings page warns.
-        if (string.IsNullOrEmpty(expectedKey))
-        {
-            _linksNeedAccessKey = false;
-            await next();
-            return;
-        }
-
+        // 1) An access key in the address (Media Station X). Each user has their own key, so the key
+        //    also says WHICH user's channels and playlists to use.
         string providedKey = Request.Query["key"].ToString();
-        var keyMatches = CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(providedKey),
-            Encoding.UTF8.GetBytes(expectedKey));
-
-        if (keyMatches)
+        if (!string.IsNullOrEmpty(providedKey))
         {
-            _linksNeedAccessKey = true;
-            await next();
-            return;
+            var keyOwnerId = _userStore.FindUserIdByAccessKey(providedKey);
+            if (keyOwnerId is not null)
+            {
+                BeginRequestForUser(keyOwnerId.Value, identifiedByAccessKey: true);
+                await next();
+                return;
+            }
         }
 
-        if (await IsJellyfinUserAuthenticatedAsync())
+        // 2) A signed-in Jellyfin user (the Jellyfin pages).
+        var loggedInUserId = await GetLoggedInUserIdAsync();
+        if (loggedInUserId is not null)
         {
-            _linksNeedAccessKey = false;
+            BeginRequestForUser(loggedInUserId.Value, identifiedByAccessKey: false);
             await next();
             return;
         }
@@ -105,17 +122,28 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         context.Result = new UnauthorizedResult();
     }
 
-    private async Task<bool> IsJellyfinUserAuthenticatedAsync()
+    private void BeginRequestForUser(Guid userId, bool identifiedByAccessKey)
+    {
+        _userId = userId;
+        _user = _userStore.Get(userId);
+        _linksNeedAccessKey = identifiedByAccessKey;
+        _signedInToJellyfin = !identifiedByAccessKey;
+    }
+
+    /// <summary>The Jellyfin user this request is signed in as, or null if it is not signed in.</summary>
+    private async Task<Guid?> GetLoggedInUserIdAsync()
     {
         try
         {
             var authorizationInfo = await _authorizationContext.GetAuthorizationInfo(Request.HttpContext);
-            return authorizationInfo.IsAuthenticated;
+            return authorizationInfo.IsAuthenticated && authorizationInfo.UserId != Guid.Empty
+                ? authorizationInfo.UserId
+                : null;
         }
         catch (Exception)
         {
             // An invalid or expired token can throw; treat that as "not logged in".
-            return false;
+            return null;
         }
     }
 
@@ -172,7 +200,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             var filter = isVideoSearch ? filterQuery.ToFilter() : VideoTitleFilter.None;
 
             var page = await GetFilteredPageAsync(
-                token => _youTube.SearchAsync(searchType, q, token, cancellationToken),
+                token => _youTube.SearchAsync(YouTubeAccessForUser, searchType, q, token, cancellationToken),
                 filter,
                 pageToken,
                 maxPagesToScan: 1);
@@ -241,7 +269,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             var leadingTiles = new List<object>();
             if (string.IsNullOrEmpty(pageToken))
             {
-                var isSaved = Config.SavedChannels.Any(channel => channel.ChannelId == channelId);
+                var isSaved = GetSavedChannelsSnapshot().Any(channel => channel.ChannelId == channelId);
                 leadingTiles.Add(isSaved
                     ? MenuTile("Remove from my channels", "remove-circle", ContentAction("channels/remove", ("id", channelId)))
                     : MenuTile("Save as channel library", "add-circle", ContentAction("channels/save", ("id", channelId), ("name", name), ("thumb", thumb))));
@@ -263,7 +291,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("channels")]
     public IActionResult SavedChannels()
     {
-        var tiles = Config.SavedChannels
+        var tiles = GetSavedChannelsSnapshot()
             .Select(channel => (object)new
             {
                 title = channel.DisplayName,
@@ -281,11 +309,11 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("channels/save")]
     public IActionResult SaveChannel([FromQuery] string id, [FromQuery] string? name, [FromQuery] string? thumb)
     {
-        UpdateConfiguration(config =>
+        UpdateUserData(userData =>
         {
-            if (config.SavedChannels.All(channel => channel.ChannelId != id))
+            if (userData.SavedChannels.All(channel => channel.ChannelId != id))
             {
-                config.SavedChannels.Add(new SavedYouTubeChannel
+                userData.SavedChannels.Add(new SavedYouTubeChannel
                 {
                     ChannelId = id,
                     DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
@@ -305,7 +333,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("channels/remove")]
     public IActionResult RemoveChannel([FromQuery] string id)
     {
-        UpdateConfiguration(config => config.SavedChannels.RemoveAll(channel => channel.ChannelId == id));
+        UpdateUserData(userData => userData.SavedChannels.RemoveAll(channel => channel.ChannelId == id));
 
         return MsxPage("Channel removed", new List<object>
         {
@@ -348,7 +376,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             MenuTile("New playlist", "playlist-add", BuildInputAction("playlists/create", "name", "Name for the new playlist"))
         };
 
-        tiles.AddRange(Config.SavedPlaylists.Select(playlist => (object)new
+        tiles.AddRange(GetSavedPlaylistsSnapshot().Select(playlist => (object)new
         {
             title = playlist.Name,
             titleFooter = $"{playlist.Videos.Count} video(s)",
@@ -369,7 +397,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         }
 
         var newPlaylistId = Guid.NewGuid().ToString("N");
-        UpdateConfiguration(config => config.SavedPlaylists.Add(new SavedYouTubePlaylist
+        UpdateUserData(userData => userData.SavedPlaylists.Add(new SavedYouTubePlaylist
         {
             Id = newPlaylistId,
             Name = name.Trim()
@@ -400,15 +428,15 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
                 return ErrorPage("Could not find a YouTube video ID in that link.");
             }
 
-            var video = await _youTube.GetVideoAsync(videoId, cancellationToken);
+            var video = await _youTube.GetVideoAsync(YouTubeAccessForUser, videoId, cancellationToken);
             if (video is null)
             {
                 return ErrorPage("That video was not found (it may be private or removed).");
             }
 
-            UpdateConfiguration(config =>
+            UpdateUserData(userData =>
             {
-                var playlist = config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
+                var playlist = userData.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
                 if (playlist is not null && playlist.Videos.All(v => v.VideoId != video.Id))
                 {
                     playlist.Videos.Add(new SavedYouTubeVideo
@@ -429,8 +457,8 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("myplaylist/{playlistId}/remove")]
     public IActionResult RemoveVideoFromPlaylist(string playlistId, [FromQuery] string video)
     {
-        UpdateConfiguration(config =>
-            config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId)?.Videos.RemoveAll(v => v.VideoId == video));
+        UpdateUserData(userData =>
+            userData.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId)?.Videos.RemoveAll(v => v.VideoId == video));
 
         return SavedPlaylistPage(playlistId, manageMode: true, VideoTitleFilter.None);
     }
@@ -439,7 +467,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("myplaylist/{playlistId}/delete")]
     public IActionResult DeletePlaylist(string playlistId)
     {
-        UpdateConfiguration(config => config.SavedPlaylists.RemoveAll(p => p.Id == playlistId));
+        UpdateUserData(userData => userData.SavedPlaylists.RemoveAll(p => p.Id == playlistId));
         return SavedPlaylists();
     }
 
@@ -490,8 +518,11 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     // ---------------------------------------------------------------------
 
     /// <summary>The MSX action that plays one YouTube video through the configured player page.</summary>
-    private static string BuildPlayAction(string videoId) =>
-        $"video:plugin:{Config.PlayerPluginUrl}?id={Uri.EscapeDataString(videoId)}";
+    private static string BuildPlayAction(string playerPluginUrl, string videoId) =>
+        $"video:plugin:{playerPluginUrl}?id={Uri.EscapeDataString(videoId)}";
+
+    /// <summary>A "Play all" list. It remembers the owner's player page, as the anonymous page has no user.</summary>
+    private sealed record PlaySession(List<string> VideoIds, string PlayerPluginUrl);
 
     private static string PlaySessionCacheKey(string sessionId) => $"msx-youtube:play:{sessionId}";
 
@@ -522,7 +553,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 
         // 128 random bits: not guessable, and the list holds nothing but public YouTube video IDs.
         var sessionId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        _memoryCache.Set(PlaySessionCacheKey(sessionId), videoIds, PlaySessionLifetime);
+        _memoryCache.Set(PlaySessionCacheKey(sessionId), new PlaySession(videoIds, Settings.PlayerPluginUrl), PlaySessionLifetime);
 
         return Ok(new
         {
@@ -541,13 +572,15 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("play/{sessionId}/{index:int}")]
     public IActionResult PlaySessionPage(string sessionId, int index)
     {
-        if (!_memoryCache.TryGetValue(PlaySessionCacheKey(sessionId), out List<string>? videoIds) ||
-            videoIds is null ||
+        if (!_memoryCache.TryGetValue(PlaySessionCacheKey(sessionId), out PlaySession? session) ||
+            session is null ||
             index < 0 ||
-            index >= videoIds.Count)
+            index >= session.VideoIds.Count)
         {
             return NotFound();
         }
+
+        var videoIds = session.VideoIds;
 
         var fullScreenItem = new Dictionary<string, object>
         {
@@ -567,7 +600,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             {
                 new
                 {
-                    action = BuildPlayAction(videoIds[index]),
+                    action = BuildPlayAction(session.PlayerPluginUrl, videoIds[index]),
                     items = new[] { fullScreenItem }
                 }
             }
@@ -578,13 +611,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     [HttpGet("web/channels")]
     public IActionResult WebChannels()
     {
-        List<SavedYouTubeChannel> channels;
-        lock (ConfigurationLock)
-        {
-            channels = Config.SavedChannels.ToList();
-        }
-
-        return Ok(channels.Select(channel => new
+        return Ok(GetSavedChannelsSnapshot().Select(channel => new
         {
             channelId = channel.ChannelId,
             name = channel.DisplayName,
@@ -682,15 +709,15 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             return null;
         }
 
-        var lookup = await _youTube.GetVideosAsync(videoIds, cancellationToken);
+        var lookup = await _youTube.GetVideosAsync(YouTubeAccessForUser, videoIds, cancellationToken);
 
         AddToPlaylistResult? result = null;
-        UpdateConfiguration(config =>
+        UpdateUserData(userData =>
         {
             SavedYouTubePlaylist? playlist;
             if (addToExisting)
             {
-                playlist = config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
+                playlist = userData.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
             }
             else
             {
@@ -699,7 +726,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
                     Id = Guid.NewGuid().ToString("N"),
                     Name = newPlaylistName!.Trim()
                 };
-                config.SavedPlaylists.Add(playlist);
+                userData.SavedPlaylists.Add(playlist);
             }
 
             if (playlist is null)
@@ -732,24 +759,21 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         return result;
     }
 
-    /// <summary>A copy of the saved playlists, safe to loop over while other requests change them.</summary>
-    private static List<SavedYouTubePlaylist> GetSavedPlaylistsSnapshot()
-    {
-        lock (ConfigurationLock)
-        {
-            return Config.SavedPlaylists.ToList();
-        }
-    }
+    /// <summary>A copy of the user's saved playlists, safe to loop over while other requests change them.</summary>
+    private List<SavedYouTubePlaylist> GetSavedPlaylistsSnapshot() =>
+        _userStore.Read(_userId, data => data.SavedPlaylists.ToList());
+
+    /// <summary>A copy of the user's saved channels, safe to loop over while other requests change them.</summary>
+    private List<SavedYouTubeChannel> GetSavedChannelsSnapshot() =>
+        _userStore.Read(_userId, data => data.SavedChannels.ToList());
 
     private IActionResult SavedPlaylistPage(string playlistId, bool manageMode, VideoTitleFilter filter)
     {
-        SavedYouTubePlaylist? playlist;
-        List<SavedYouTubeVideo> videos;
-        lock (ConfigurationLock)
+        var (playlist, videos) = _userStore.Read(_userId, data =>
         {
-            playlist = Config.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
-            videos = playlist?.Videos.ToList() ?? new List<SavedYouTubeVideo>();
-        }
+            var found = data.SavedPlaylists.FirstOrDefault(p => p.Id == playlistId);
+            return (found, found?.Videos.ToList() ?? new List<SavedYouTubeVideo>());
+        });
 
         if (playlist is null)
         {
@@ -829,7 +853,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     /// while a filter is active we keep reading further pages (up to a limit) until one result page is full.
     /// The returned token always continues exactly where scanning stopped, so no videos are skipped.
     /// </summary>
-    private static async Task<YouTubePage> GetFilteredPageAsync(
+    private async Task<YouTubePage> GetFilteredPageAsync(
         Func<string?, Task<YouTubePage>> fetchPage,
         VideoTitleFilter filter,
         string? pageToken,
@@ -840,7 +864,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
             return await fetchPage(pageToken);
         }
 
-        var wantedItemCount = Math.Clamp(Config.ResultsPerPage, 1, 50);
+        var wantedItemCount = Math.Clamp(Settings.ResultsPerPage, 1, 50);
         var matchingItems = new List<YouTubeListItem>();
         var nextToken = pageToken;
         var pagesScanned = 0;
@@ -874,7 +898,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         string? defaultChannelId = null)
     {
         var page = await GetFilteredPageAsync(
-            token => _youTube.GetPlaylistVideosAsync(playlistId, token, cancellationToken),
+            token => _youTube.GetPlaylistVideosAsync(YouTubeAccessForUser, playlistId, token, cancellationToken),
             filter,
             pageToken,
             MaxPagesScannedWhenFiltering);
@@ -919,7 +943,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         titleFooter = video.Subtitle,
         image = video.ThumbnailUrl,
         playerLabel = video.Title,
-        action = BuildPlayAction(video.Id),
+        action = BuildPlayAction(Settings.PlayerPluginUrl, video.Id),
         properties = new Dictionary<string, string>
         {
             ["button:content:icon"] = "info",
@@ -996,7 +1020,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 
         // Not an MSX property: read only by the in-Jellyfin browser page, which wraps videos
         // in an MSX iframe (embedding YouTube directly gives error 153).
-        msxWebAppUrl = Config.MsxWebAppUrl,
+        msxWebAppUrl = Settings.MsxWebAppUrl,
         headline,
         template = new { type = "separate", layout = "0,0,4,3", color = "msx-glass" },
         items
@@ -1050,7 +1074,7 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
 
         if (_linksNeedAccessKey)
         {
-            queryParts.Add($"key={Uri.EscapeDataString(Config.AccessKey)}");
+            queryParts.Add($"key={Uri.EscapeDataString(Settings.AccessKey)}");
         }
 
         var queryString = queryParts.Count > 0 ? "?" + string.Join("&", queryParts) : string.Empty;
@@ -1076,14 +1100,117 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
         return $"content:request:interaction:{url}{separator}{inputParameterName}={{INPUT}}|search|en|{headline}@{InputPluginUrl}";
     }
 
-    /// <summary>Applies a change to the saved channels/playlists and persists it.</summary>
-    private static void UpdateConfiguration(Action<PluginConfiguration> change)
-    {
-        lock (ConfigurationLock)
-        {
-            change(Config);
-            Plugin.Instance!.SaveConfiguration();
-        }
-    }
-}
+    // ---------------------------------------------------------------------
+    // Each user's own settings (only when signed in to Jellyfin)
+    // ---------------------------------------------------------------------
 
+    /// <summary>GET /msx/youtube/web/settings - the signed-in user's settings. The API key is only hinted at.</summary>
+    [HttpGet("web/settings")]
+    public IActionResult GetUserSettings()
+    {
+        if (!_signedInToJellyfin)
+        {
+            return SettingsNeedLogin();
+        }
+
+        var settings = Settings;
+        var keyParameter = $"?key={Uri.EscapeDataString(settings.AccessKey)}";
+
+        return Ok(new
+        {
+            hasApiKey = !string.IsNullOrEmpty(settings.YouTubeApiKey),
+            apiKeyHint = settings.YouTubeApiKey.Length >= 4 ? "..." + settings.YouTubeApiKey[^4..] : string.Empty,
+            sharedKeyAvailable = !string.IsNullOrEmpty(Config.SharedYouTubeApiKey),
+            accessKey = settings.AccessKey,
+            playerPluginUrl = settings.PlayerPluginUrl,
+            msxWebAppUrl = settings.MsxWebAppUrl,
+            resultsPerPage = settings.ResultsPerPage,
+            msxStartUrl = $"{ServerBaseUrl}/msx/youtube/start{keyParameter}",
+            webUiUrl = $"{ServerBaseUrl}/msx/youtube/webui{keyParameter}"
+        });
+    }
+
+    /// <summary>POST /msx/youtube/web/settings - changes the signed-in user's settings (null fields stay as they are).</summary>
+    [HttpPost("web/settings")]
+    public IActionResult SaveUserSettings([FromBody] UserSettingsUpdate update)
+    {
+        if (!_signedInToJellyfin)
+        {
+            return SettingsNeedLogin();
+        }
+
+        // These addresses end up in iframes and MSX actions, so only plain web addresses are accepted.
+        if (!IsEmptyOrWebAddress(update.PlayerPluginUrl) || !IsEmptyOrWebAddress(update.MsxWebAppUrl))
+        {
+            return BadRequest(new { error = "Addresses must start with http:// or https://." });
+        }
+
+        UpdateUserData(userData =>
+        {
+            var settings = userData.Settings;
+
+            if (update.YouTubeApiKey is not null)
+            {
+                settings.YouTubeApiKey = update.YouTubeApiKey.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(update.PlayerPluginUrl))
+            {
+                settings.PlayerPluginUrl = update.PlayerPluginUrl.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(update.MsxWebAppUrl))
+            {
+                settings.MsxWebAppUrl = update.MsxWebAppUrl.Trim();
+            }
+
+            if (update.ResultsPerPage is not null)
+            {
+                settings.ResultsPerPage = Math.Clamp(update.ResultsPerPage.Value, 1, 50);
+            }
+        });
+
+        return Ok(new { saved = true });
+    }
+
+    /// <summary>POST /msx/youtube/web/settings/access-key - gives the user a new access key (old MSX addresses stop working).</summary>
+    [HttpPost("web/settings/access-key")]
+    public IActionResult RegenerateAccessKey()
+    {
+        if (!_signedInToJellyfin)
+        {
+            return SettingsNeedLogin();
+        }
+
+        return Ok(new { accessKey = _userStore.RegenerateAccessKey(_userId) });
+    }
+
+    /// <summary>
+    /// POST /msx/youtube/web/admin/adopt-legacy?userId=...
+    /// One-time migration (administrators only): hands the data of the old single-user plugin to the chosen user.
+    /// </summary>
+    [HttpPost("web/admin/adopt-legacy")]
+    [Authorize(Policy = "RequiresElevation")]
+    public IActionResult AdoptLegacyData([FromQuery] Guid userId)
+    {
+        if (userId == Guid.Empty)
+        {
+            return BadRequest(new { error = "Choose a user." });
+        }
+
+        var result = _userStore.AdoptLegacyData(userId, Config);
+        Plugin.Instance!.SaveConfiguration();
+
+        return Ok(new { channels = result.Channels, playlists = result.Playlists });
+    }
+
+    private IActionResult SettingsNeedLogin() =>
+        StatusCode(StatusCodes.Status403Forbidden, new { error = "Sign in to Jellyfin to read or change your settings." });
+
+    private static bool IsEmptyOrWebAddress(string? address) =>
+        string.IsNullOrWhiteSpace(address) ||
+        (Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https");
+
+    /// <summary>Applies a change to this user's saved data and writes it to their file.</summary>
+    private void UpdateUserData(Action<UserData> change) => _userStore.Update(_userId, change);
+}

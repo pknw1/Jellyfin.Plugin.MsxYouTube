@@ -5,44 +5,33 @@
     <title>MSX YouTube</title>
 </head>
 <body>
-<div id="MsxYouTubeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton">
+<div id="MsxYouTubeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton,emby-select">
     <div data-role="content">
         <div class="content-primary">
             <h2>MSX YouTube</h2>
 
+            <p>
+                These are the server-wide settings. Every user keeps their own YouTube API key, access key,
+                channels and playlists, and edits them under <strong>Settings</strong> on the YouTube page.
+            </p>
+
+            <div class="verticalSection">
+                <a is="emby-linkbutton" class="raised" href="#/configurationpage?name=MsxYouTubeBrowser">
+                    <span>Open the YouTube page</span>
+                </a>
+            </div>
+
             <form id="MsxYouTubeConfigForm">
                 <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="YouTubeApiKey">YouTube Data API v3 key</label>
-                    <input id="YouTubeApiKey" type="password" is="emby-input" />
-                    <div class="fieldDescription">Create one in Google Cloud Console and enable "YouTube Data API v3". Searches cost 100 quota units each (10,000 per day by default).</div>
-                </div>
-
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="AccessKey">Access key</label>
-                    <input id="AccessKey" type="text" is="emby-input" />
-                    <div class="fieldDescription">Required as "?key=..." on every MSX address. Leave empty to disable the check (not recommended).</div>
-                </div>
-
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="PlayerPluginUrl">MSX YouTube player page</label>
-                    <input id="PlayerPluginUrl" type="text" is="emby-input" />
-                    <div class="fieldDescription">The MSX video plugin page that embeds the YouTube iframe player.</div>
-                </div>
-
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="MsxWebAppUrl">MSX web app address (for playback inside Jellyfin)</label>
-                    <input id="MsxWebAppUrl" type="text" is="emby-input" />
-                    <div class="fieldDescription">Videos in the Jellyfin browser play inside an iframe of this address, using the player page above.</div>
-                </div>
-
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="ResultsPerPage">Results per page (1-50)</label>
-                    <input id="ResultsPerPage" type="number" min="1" max="50" is="emby-input" />
+                    <label class="inputLabel inputLabelUnfocused" for="SharedYouTubeApiKey">Shared YouTube API key (optional)</label>
+                    <input id="SharedYouTubeApiKey" type="password" is="emby-input" />
+                    <div class="fieldDescription">Used by people who have not set their own key. Everyone using it shares one daily quota (searches cost 100 units each, 10,000 per day), so leave it empty if each user should bring their own.</div>
                 </div>
 
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="CacheMinutes">Cache minutes</label>
                     <input id="CacheMinutes" type="number" min="0" max="1440" is="emby-input" />
+                    <div class="fieldDescription">How long YouTube answers are reused for everyone. YouTube data is public, so users share this cache.</div>
                 </div>
 
                 <div class="checkboxContainer checkboxContainer-withDescription">
@@ -50,18 +39,25 @@
                         <input id="ShowSidebarEntry" type="checkbox" is="emby-checkbox" />
                         <span>Show "YouTube (MSX)" in Jellyfin's side menu</span>
                     </label>
-                    <div class="fieldDescription checkboxFieldDescription">Refresh the page after saving. If the entry does not appear, restart Jellyfin. The browser page is always reachable from the link below.</div>
+                    <div class="fieldDescription checkboxFieldDescription">Refresh the page after saving. If the entry does not appear, restart Jellyfin.</div>
                 </div>
 
-                <div class="verticalSection">
-                    <a is="emby-linkbutton" class="raised" href="#/configurationpage?name=MsxYouTubeBrowser">
-                        <span>Open the YouTube browser</span>
-                    </a>
+                <h3>Defaults for new users</h3>
+                <div class="fieldDescription">Copied into each person's own settings the first time they use the plugin. Changing them later does not touch existing users.</div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="PlayerPluginUrl">MSX YouTube player page</label>
+                    <input id="PlayerPluginUrl" type="text" is="emby-input" />
                 </div>
 
-                <div class="verticalSection">
-                    <p>MSX start address (use this as a content address in MSX):</p>
-                    <code id="StartUrl" style="word-break: break-all;"></code>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="MsxWebAppUrl">MSX web app address (for playback inside Jellyfin)</label>
+                    <input id="MsxWebAppUrl" type="text" is="emby-input" />
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ResultsPerPage">Results per page (1-50)</label>
+                    <input id="ResultsPerPage" type="number" min="1" max="50" is="emby-input" />
                 </div>
 
                 <br />
@@ -69,6 +65,21 @@
                     <span>Save</span>
                 </button>
             </form>
+
+            <!-- Shown only while data from the old single-user version is still waiting for an owner -->
+            <div id="LegacySection" class="verticalSection" style="display: none; margin-top: 2em;">
+                <h3>Data from the single-user version</h3>
+                <p id="LegacySummary"></p>
+                <div class="selectContainer">
+                    <label class="selectLabel" for="LegacyOwner">Give this data to</label>
+                    <select is="emby-select" id="LegacyOwner" class="emby-select-withcolor emby-select"></select>
+                </div>
+                <br />
+                <button is="emby-button" type="button" class="raised block emby-button" id="AdoptLegacyButton">
+                    <span>Move it to this user</span>
+                </button>
+                <div class="fieldDescription">The old API key, access key (so existing MSX addresses keep working), channels and playlists move into that user's own file. This can only be done once.</div>
+            </div>
         </div>
     </div>
 
@@ -77,49 +88,84 @@
             var pluginId = 'b7e4c1a2-5d3f-4e8a-9c6b-2f1a7d8e9b30';
             var page = document.querySelector('#MsxYouTubeConfigPage');
 
-            // Shows the address to enter in MSX, built from the current server address and access key.
-            function refreshStartUrl() {
-                var accessKey = page.querySelector('#AccessKey').value;
-                var startUrl = ApiClient.serverAddress() + '/msx/youtube/start' +
-                    (accessKey ? '?key=' + encodeURIComponent(accessKey) : '');
-                page.querySelector('#StartUrl').textContent = startUrl;
+            // Shows the "old data" section only when the single-user version left something behind.
+            function showLegacySection(config) {
+                var channelCount = (config.SavedChannels || []).length;
+                var playlistCount = (config.SavedPlaylists || []).length;
+                var hasLegacyData = !!config.YouTubeApiKey || !!config.AccessKey || channelCount > 0 || playlistCount > 0;
+
+                var section = page.querySelector('#LegacySection');
+                section.style.display = hasLegacyData ? 'block' : 'none';
+                if (!hasLegacyData) { return; }
+
+                page.querySelector('#LegacySummary').textContent =
+                    'Found ' + channelCount + ' saved channel(s) and ' + playlistCount + ' playlist(s)' +
+                    (config.YouTubeApiKey ? ', an API key' : '') + (config.AccessKey ? ' and an access key' : '') +
+                    ' from before the plugin supported several users.';
+
+                ApiClient.getUsers().then(function (users) {
+                    var select = page.querySelector('#LegacyOwner');
+                    select.innerHTML = '';
+                    users.forEach(function (user) {
+                        var option = document.createElement('option');
+                        option.value = user.Id;
+                        option.textContent = user.Name;
+                        select.appendChild(option);
+                    });
+                });
             }
 
             // Load saved settings into the form whenever the page is shown.
             page.addEventListener('pageshow', function () {
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                    page.querySelector('#YouTubeApiKey').value = config.YouTubeApiKey || '';
-                    page.querySelector('#AccessKey').value = config.AccessKey || '';
+                    page.querySelector('#SharedYouTubeApiKey').value = config.SharedYouTubeApiKey || '';
+                    page.querySelector('#CacheMinutes').value = config.CacheMinutes;
+                    page.querySelector('#ShowSidebarEntry').checked = !!config.ShowSidebarEntry;
                     page.querySelector('#PlayerPluginUrl').value = config.PlayerPluginUrl || '';
                     page.querySelector('#MsxWebAppUrl').value = config.MsxWebAppUrl || '';
-                    page.querySelector('#ShowSidebarEntry').checked = !!config.ShowSidebarEntry;
                     page.querySelector('#ResultsPerPage').value = config.ResultsPerPage;
-                    page.querySelector('#CacheMinutes').value = config.CacheMinutes;
-                    refreshStartUrl();
+                    showLegacySection(config);
                     Dashboard.hideLoadingMsg();
                 });
             });
 
-            page.querySelector('#AccessKey').addEventListener('input', refreshStartUrl);
-
-            // Save: fetch the current config first so saved channels/playlists are preserved.
+            // Save: fetch the current config first so nothing else in it is overwritten.
             page.querySelector('#MsxYouTubeConfigForm').addEventListener('submit', function (event) {
                 event.preventDefault();
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                    config.YouTubeApiKey = page.querySelector('#YouTubeApiKey').value.trim();
-                    config.AccessKey = page.querySelector('#AccessKey').value.trim();
+                    config.SharedYouTubeApiKey = page.querySelector('#SharedYouTubeApiKey').value.trim();
+                    config.CacheMinutes = parseInt(page.querySelector('#CacheMinutes').value, 10) || 0;
+                    config.ShowSidebarEntry = page.querySelector('#ShowSidebarEntry').checked;
                     config.PlayerPluginUrl = page.querySelector('#PlayerPluginUrl').value.trim();
                     config.MsxWebAppUrl = page.querySelector('#MsxWebAppUrl').value.trim();
-                    config.ShowSidebarEntry = page.querySelector('#ShowSidebarEntry').checked;
                     config.ResultsPerPage = parseInt(page.querySelector('#ResultsPerPage').value, 10) || 24;
-                    config.CacheMinutes = parseInt(page.querySelector('#CacheMinutes').value, 10) || 0;
                     ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
                     });
                 });
                 return false;
+            });
+
+            // One-time: hand the old single-user data to the chosen user.
+            page.querySelector('#AdoptLegacyButton').addEventListener('click', function () {
+                var userId = page.querySelector('#LegacyOwner').value;
+                if (!userId) { return; }
+
+                Dashboard.showLoadingMsg();
+                ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('msx/youtube/web/admin/adopt-legacy', { userId: userId }),
+                    dataType: 'json'
+                }).then(function (result) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Moved ' + result.channels + ' channel(s) and ' + result.playlists + ' playlist(s).');
+                    page.querySelector('#LegacySection').style.display = 'none';
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('That did not work. You need to be an administrator.');
+                });
             });
         })();
     </script>

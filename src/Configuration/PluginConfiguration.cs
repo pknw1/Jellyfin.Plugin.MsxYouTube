@@ -39,43 +39,45 @@ public class SavedYouTubePlaylist
 }
 
 /// <summary>
-/// Everything the plugin stores. Jellyfin writes this to an XML file in its
-/// plugin configuration folder and the dashboard settings page edits it.
+/// The server-wide (administrator) settings, stored by Jellyfin as XML.
+/// Each user's own settings, channels and playlists are NOT here: they live in per-user files
+/// (see <see cref="UserData"/> and <see cref="UserDataStore"/>).
 /// </summary>
 public class PluginConfiguration : BasePluginConfiguration
 {
-    /// <summary>YouTube Data API v3 key. Only ever used server-side.</summary>
-    public string YouTubeApiKey { get; set; } = string.Empty;
+    // ---- Server-wide settings -------------------------------------------------
+
+    /// <summary>When true, a "YouTube (MSX)" entry is added to Jellyfin's side menu.</summary>
+    public bool ShowSidebarEntry { get; set; }
+
+    /// <summary>How long YouTube responses are cached. Shared by all users (the data is public).</summary>
+    public int CacheMinutes { get; set; } = 15;
 
     /// <summary>
-    /// Secret that must be passed as "?key=..." to every MSX endpoint.
-    /// Generated automatically on first run; clear it to disable the check.
+    /// Optional YouTube API key used by people who have not set their own. Everyone using it
+    /// shares one daily quota, so leave it empty if each user should bring their own key.
     /// </summary>
-    public string AccessKey { get; set; } = string.Empty;
+    public string SharedYouTubeApiKey { get; set; } = string.Empty;
 
-    /// <summary>
-    /// MSX page that plays a YouTube video in an iframe (takes "?id=VIDEO_ID").
-    /// Defaults to the player hosted by Media Station X; point it at your own copy if you prefer.
-    /// </summary>
+    // ---- Defaults copied into each new user's settings -------------------------
+
+    /// <summary>MSX page that plays a YouTube video in an iframe (takes "?id=VIDEO_ID").</summary>
     public string PlayerPluginUrl { get; set; } = "https://msx.benzac.de/plugins/youtube.html";
 
-    /// <summary>
-    /// Address of the MSX web app. The in-Jellyfin browser plays videos by loading this in an iframe
-    /// with a tiny MSX "pages" definition that runs the player page.
-    /// </summary>
+    /// <summary>Address of the MSX web app used for playback inside Jellyfin.</summary>
     public string MsxWebAppUrl { get; set; } = "https://msx.benzac.de";
-
-    /// <summary>
-    /// When true, a "YouTube (MSX)" entry is added to Jellyfin's side menu that opens the
-    /// in-browser version of the pages. Off by default.
-    /// </summary>
-    public bool ShowSidebarEntry { get; set; }
 
     /// <summary>How many results to request per page (1-50).</summary>
     public int ResultsPerPage { get; set; } = 24;
 
-    /// <summary>How long YouTube responses are cached to protect the daily quota.</summary>
-    public int CacheMinutes { get; set; } = 15;
+    // ---- Legacy single-user data ------------------------------------------------
+    // Before the plugin became multi-user, one API key, access key, channel list and playlist list were
+    // stored here. They are still read from the old settings file so an administrator can hand them to a
+    // user once; after that they are emptied. Nothing else reads or writes them.
+
+    public string YouTubeApiKey { get; set; } = string.Empty;
+
+    public string AccessKey { get; set; } = string.Empty;
 
     public List<SavedYouTubeChannel> SavedChannels { get; set; } = new();
 

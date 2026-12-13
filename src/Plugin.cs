@@ -16,14 +16,6 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
-
-        // First run: create a random access key so the MSX endpoints are not
-        // open to anyone who guesses the URL. Saved immediately so it survives restarts.
-        if (string.IsNullOrEmpty(Configuration.AccessKey))
-        {
-            Configuration.AccessKey = Guid.NewGuid().ToString("N");
-            SaveConfiguration();
-        }
     }
 
     /// <summary>Lets other classes reach the plugin (and its configuration) statically.</summary>

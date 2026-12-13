@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>Jellyfin.Plugin.MsxYouTube</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>0.0.1.0</FileVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Jellyfin 10.11 server API. Adjust the version if a newer 10.11.x is available. -->
+    <PackageReference Include="Jellyfin.Controller" Version="10.11.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Gives us ASP.NET Core controllers and IMemoryCache. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The settings page is embedded in the DLL and served by Jellyfin's dashboard. -->
+    <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\youtubePage.html" />
+    <!-- The standalone page served at /msx/youtube/webui -->
+    <EmbeddedResource Include="Web\webui.html" />
+    <EmbeddedResource Include="Web\webui.js" />
+  </ItemGroup>
+
+</Project>

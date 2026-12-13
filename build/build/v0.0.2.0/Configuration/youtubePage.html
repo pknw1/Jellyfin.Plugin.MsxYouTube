@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>YouTube (MSX)</title>
+</head>
+<body>
+<div id="MsxYouTubeBrowserPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button,emby-input,emby-checkbox,emby-linkbutton">
+    <div data-role="content">
+        <div class="content-primary">
+
+            <!-- Toolbar: navigation buttons and the title of the current page -->
+            <div style="display: flex; align-items: center; gap: 1em; flex-wrap: wrap;">
+                <button is="emby-button" type="button" class="raised" id="ytBackButton"><span>Back</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytHomeButton"><span>Home</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytSelectButton"><span>Select videos</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytPlayAllButton" style="display: none;"><span>Play all</span></button>
+                <h2 id="ytHeadline" style="margin: 0;"></h2>
+            </div>
+
+            <!-- Shown while selecting videos -->
+            <div id="ytSelectionBar" style="display: none; align-items: center; gap: 1em; flex-wrap: wrap; margin-top: 1em;">
+                <span id="ytSelectionCount"></span>
+                <button is="emby-button" type="button" class="raised" id="ytAddToPlaylistButton"><span>Add to playlist...</span></button>
+                <button is="emby-button" type="button" class="raised" id="ytClearSelectionButton"><span>Clear selection</span></button>
+            </div>
+
+            <div id="ytStatus" style="margin-top: 0.5em; opacity: 0.85;"></div>
+
+            <!-- The tiles of the current page -->
+            <div id="ytGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1em; margin-top: 1em;"></div>
+
+            <!-- This user's own settings (everyone has their own; hidden if they cannot be loaded) -->
+            <details id="ytSettingsSection" style="display: none; margin-top: 2em;">
+                <summary style="cursor: pointer; font-size: 1.2em;">My settings</summary>
+
+                <form id="ytSettingsForm" style="margin-top: 1em;">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ytSettingApiKey">My YouTube Data API v3 key</label>
+                        <input id="ytSettingApiKey" type="password" is="emby-input" />
+                        <div class="fieldDescription">Stored only on the server and never shown again in full. Leave blank to keep the saved key.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="button" class="raised" id="ytRemoveApiKeyButton"><span>Remove my key</span></button>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ytSettingAccessKey">My access key</label>
+                        <input id="ytSettingAccessKey" type="text" is="emby-input" readonly />
+                        <div class="fieldDescription">Identifies you in your MSX addresses. Keep it private.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="button" class="raised" id="ytNewAccessKeyButton"><span>Generate a new access key</span></button>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ytSettingPlayerUrl">MSX YouTube player page</label>
+                        <input id="ytSettingPlayerUrl" type="text" is="emby-input" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ytSettingMsxWebAppUrl">MSX web app address (for playback inside Jellyfin)</label>
+                        <input id="ytSettingMsxWebAppUrl" type="text" is="emby-input" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ytSettingResultsPerPage">Results per page (1-50)</label>
+                        <input id="ytSettingResultsPerPage" type="number" min="1" max="50" is="emby-input" />
+                    </div>
+
+                    <div class="verticalSection">
+                        <p>My MSX start address:</p>
+                        <code id="ytStartUrl" style="word-break: break-all;"></code>
+                        <p>My standalone page (for an iframe, e.g. Custom Tabs):</p>
+                        <code id="ytWebUiUrl" style="word-break: break-all;"></code>
+                    </div>
+
+                    <br />
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save my settings</span></button>
+                </form>
+            </details>
+        </div>
+    </div>
+
+    <!-- Full-screen video player -->
+    <div id="ytPlayerOverlay" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000; background: rgba(0, 0, 0, 0.95); flex-direction: column;">
+        <div style="display: flex; align-items: center; gap: 1em; padding: 0.7em 1em; flex-wrap: wrap;">
+            <button is="emby-button" type="button" class="raised" id="ytPreviousButton"><span>Previous</span></button>
+            <button is="emby-button" type="button" class="raised" id="ytNextButton"><span>Next</span></button>
+            <button is="emby-button" type="button" class="raised" id="ytOptionsButton"><span>Options</span></button>
+            <button is="emby-button" type="button" class="raised" id="ytCloseButton"><span>Close</span></button>
+            <span id="ytPlayerTitle" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+        </div>
+        <iframe id="ytPlayerFrame" style="flex: 1; width: 100%; border: 0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+    </div>
+
+    <!-- Pop-up used for the video options panel and for choosing a playlist -->
+    <div id="ytModal" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10001; background: rgba(0, 0, 0, 0.6); align-items: center; justify-content: center;">
+        <div style="width: min(32em, 92vw); max-height: 80vh; overflow-y: auto; padding: 1.2em; border-radius: 8px; background: #202020;">
+            <h3 id="ytModalHeadline" style="margin-top: 0;"></h3>
+            <div id="ytModalList"></div>
+            <button type="button" class="raised emby-button" id="ytModalCloseButton" style="width: 100%; margin-top: 0.8em;"><span>Close</span></button>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#MsxYouTubeBrowserPage');
+
+            var grid = page.querySelector('#ytGrid');
+            var headlineElement = page.querySelector('#ytHeadline');
+            var statusElement = page.querySelector('#ytStatus');
+            var selectButton = page.querySelector('#ytSelectButton');
+            var selectionBar = page.querySelector('#ytSelectionBar');
+            var selectionCount = page.querySelector('#ytSelectionCount');
+            var overlay = page.querySelector('#ytPlayerOverlay');
+            var playerFrame = page.querySelector('#ytPlayerFrame');
+            var playerTitle = page.querySelector('#ytPlayerTitle');
+            var optionsButton = page.querySelector('#ytOptionsButton');
+            var modal = page.querySelector('#ytModal');
+            var modalHeadline = page.querySelector('#ytModalHeadline');
+            var modalList = page.querySelector('#ytModalList');
+            var settingsSection = page.querySelector('#ytSettingsSection');
+
+            // URLs of the pages visited so far; the last entry is the page being shown.
+            var visitedUrls = [];
+
+            // The page currently shown (kept so it can be redrawn without another request).
+            var currentMsxPage = null;
+
+            // The videos on the current page: title, MSX play action and the options-panel action.
+            var videosOnPage = [];
+            var currentVideoIndex = -1;
+
+            // Where the MSX web app lives; the server sends it with every page (see Settings).
+            var msxWebAppUrl = 'https://msx.benzac.de';
+
+            // Multi-select state. Selected IDs are kept while paging so a selection can span pages.
+            var selectionMode = false;
+            var selectedVideoIds = {};
+
+            // ---- Loading pages -------------------------------------------------
+
+            // The server builds absolute URLs; re-point them at this Jellyfin server so they
+            // work behind reverse proxies and over https.
+            function toLocalUrl(absoluteUrl) {
+                var parsed = new URL(absoluteUrl, window.location.href);
+                var marker = '/msx/youtube/';
+                var markerIndex = parsed.pathname.indexOf(marker);
+                var relativePath = markerIndex >= 0
+                    ? parsed.pathname.substring(markerIndex + 1)
+                    : parsed.pathname.replace(/^\//, '');
+                return ApiClient.getUrl(relativePath + parsed.search);
+            }
+
+            function setStatus(message) {
+                statusElement.textContent = message || '';
+            }
+
+            function loadPage(url, addToHistory) {
+                Dashboard.showLoadingMsg();
+                ApiClient.getJSON(toLocalUrl(url)).then(function (msxPage) {
+                    if (addToHistory) {
+                        visitedUrls.push(url);
+                    }
+                    setStatus('');
+                    renderPage(msxPage);
+                    Dashboard.hideLoadingMsg();
+                }).catch(function () {
+                    Dashboard.hideLoadingMsg();
+                    headlineElement.textContent = 'Could not load that page';
+                });
+            }
+
+            // ---- Rendering -----------------------------------------------------
+
+            function renderPage(msxPage) {
+                currentMsxPage = msxPage;
+                headlineElement.textContent = msxPage.headline || '';
+                if (msxPage.msxWebAppUrl) {
+                    msxWebAppUrl = msxPage.msxWebAppUrl;
+                }
+
+                grid.innerHTML = '';
+                videosOnPage = [];
+                (msxPage.items || []).forEach(function (item) {
+                    grid.appendChild(createTile(item));
+                });
+                updateSelectionBar();
+                updatePlayAllButton();
+            }
+
+            function createIconSpan(iconName, fontSize) {
+                // MSX icon names are Material icon names with dashes instead of underscores.
+                var icon = document.createElement('span');
+                icon.className = 'material-icons';
+                icon.style.fontSize = fontSize;
+                icon.textContent = (iconName || 'play_circle').replace(/-/g, '_');
+                return icon;
+            }
+
+            // Builds one tile. Text is set with textContent so titles can never inject HTML.
+            function createTile(item) {
+                var tile = document.createElement('div');
+                tile.style.cssText = 'position: relative; cursor: pointer; padding: 0.5em; border-radius: 6px; background: rgba(128, 128, 128, 0.15);';
+                tile.tabIndex = 0;
+
+                var picture;
+                if (item.image) {
+                    picture = document.createElement('img');
+                    picture.src = item.image;
+                    picture.loading = 'lazy';
+                    picture.style.cssText = 'width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px;';
+                } else {
+                    picture = document.createElement('div');
+                    picture.style.cssText = 'width: 100%; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center;';
+                    picture.appendChild(createIconSpan(item.icon, '3em'));
+                }
+                tile.appendChild(picture);
+
+                var title = document.createElement('div');
+                title.style.cssText = 'margin-top: 0.4em; font-weight: 500;';
+                title.textContent = item.title || '';
+                tile.appendChild(title);
+
+                if (item.titleFooter) {
+                    var footer = document.createElement('div');
+                    footer.style.cssText = 'opacity: 0.7; font-size: 0.9em;';
+                    footer.textContent = item.titleFooter;
+                    tile.appendChild(footer);
+                }
+
+                var videoId = extractVideoId(item.action || '');
+                var panelAction = (item.properties || {})['button:content:action'] || null;
+
+                if (videoId) {
+                    // Remembered so the player can step to the previous/next video and open the options panel.
+                    videosOnPage.push({ id: videoId, title: item.title || '', action: item.action, panelAction: panelAction });
+                }
+                var videoIndex = videoId ? videosOnPage.length - 1 : -1;
+
+                // The "info" button MSX shows while watching is shown on the tile here.
+                if (panelAction) {
+                    var infoButton = document.createElement('button');
+                    infoButton.type = 'button';
+                    infoButton.title = 'Options';
+                    infoButton.style.cssText = 'position: absolute; top: 0.8em; right: 0.8em; border: 0; border-radius: 50%; width: 2em; height: 2em; cursor: pointer; background: rgba(0, 0, 0, 0.6); color: #fff;';
+                    infoButton.appendChild(createIconSpan(
+                        (item.properties || {})['button:content:icon'] || 'info', '1.2em'));
+                    infoButton.addEventListener('click', function (event) {
+                        event.stopPropagation();
+                        handleAction(panelAction, -1);
+                    });
+                    tile.appendChild(infoButton);
+                }
+
+                // In selection mode, video tiles get a checkbox and clicking toggles the selection.
+                var selectionBox = null;
+                if (selectionMode && videoId) {
+                    selectionBox = document.createElement('input');
+                    selectionBox.type = 'checkbox';
+                    selectionBox.checked = !!selectedVideoIds[videoId];
+                    selectionBox.style.cssText = 'position: absolute; top: 0.8em; left: 0.8em; width: 1.5em; height: 1.5em; pointer-events: none;';
+                    tile.appendChild(selectionBox);
+                    tile.style.outline = selectionBox.checked ? '3px solid #00a4dc' : 'none';
+                }
+
+                var activate = function () {
+                    if (selectionMode && videoId) {
+                        toggleSelection(videoId, tile, selectionBox);
+                    } else {
+                        handleAction(item.action || '', videoIndex);
+                    }
+                };
+                tile.addEventListener('click', activate);
+                tile.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') { activate(); }
+                });
+
+                return tile;
+            }
+
+            // ---- Actions (the MSX action strings the server sends) -------------
+
+            function extractVideoId(action) {
+                if (action.indexOf('video:plugin:') !== 0) { return null; }
+                var match = /[?&]id=([^&]+)/.exec(action);
+                return match ? decodeURIComponent(match[1]) : null;
+            }
+
+            function handleAction(action, videoIndex) {
+                if (!action) { return; }
+
+                // Closes the options pop-up.
+                if (action === 'back') {
+                    closeModal();
+                    return;
+                }
+
+                // Side panel defined inline: panel:json:BASE64
+                if (action.indexOf('panel:json:') === 0) {
+                    showPanel(decodePanel(action.substring('panel:json:'.length)));
+                    return;
+                }
+
+                // Side panel loaded from our server: panel:URL
+                if (action.indexOf('panel:') === 0) {
+                    ApiClient.getJSON(toLocalUrl(action.substring('panel:'.length))).then(showPanel);
+                    return;
+                }
+
+                // "Type something" tiles: content:request:interaction:URL|type|lang|headline@input-page
+                var inputMatch = /^content:request:interaction:(.*)@https?:\/\/msx\.benzac\.de\/interaction\/input\.html$/.exec(action);
+                if (inputMatch) {
+                    var parts = inputMatch[1].split('|');
+                    var typedText = window.prompt(parts[3] || 'Enter text');
+                    if (typedText && typedText.trim()) {
+                        closeModal();
+                        loadPage(parts[0].replace('{INPUT}', encodeURIComponent(typedText.trim())), true);
+                    }
+                    return;
+                }
+
+                // Normal navigation: content:URL (also closes the player and pop-up, e.g. for "Open channel")
+                if (action.indexOf('content:') === 0) {
+                    closeModal();
+                    closePlayer();
+                    loadPage(action.substring('content:'.length), true);
+                    return;
+                }
+
+                // Video tiles: video:plugin:PLAYER?id=VIDEO_ID
+                if (videoIndex >= 0) {
+                    playVideo(videoIndex);
+                }
+            }
+
+            // ---- Pop-up (video options panel and playlist chooser) -------------
+
+            function decodePanel(base64Json) {
+                try {
+                    return JSON.parse(decodeURIComponent(escape(atob(base64Json))));
+                } catch (error) {
+                    return { headline: 'Options', items: [] };
+                }
+            }
+
+            // Shows an MSX panel definition as a list of buttons.
+            function showPanel(panel) {
+                var entries = (panel.items || []).map(function (panelItem) {
+                    return {
+                        icon: panelItem.icon,
+                        label: panelItem.label || panelItem.title || '',
+                        onClick: function () { handleAction(panelItem.action, -1); }
+                    };
+                });
+                showModal(panel.headline || 'Options', entries);
+            }
+
+            // entries: [{ icon, label, onClick }]
+            function showModal(headline, entries) {
+                modalHeadline.textContent = headline;
+                modalList.innerHTML = '';
+                entries.forEach(function (entry) {
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.style.cssText = 'display: flex; align-items: center; gap: 0.6em; width: 100%; margin: 0.3em 0; text-align: left;';
+                    button.appendChild(createIconSpan(entry.icon, '1.4em'));
+                    var label = document.createElement('span');
+                    label.textContent = entry.label;
+                    button.appendChild(label);
+                    button.addEventListener('click', entry.onClick);
+                    modalList.appendChild(button);
+                });
+                modal.style.display = 'flex';
+            }
+
+            function closeModal() {
+                modal.style.display = 'none';
+            }
+
+            page.querySelector('#ytModalCloseButton').addEventListener('click', closeModal);
+            modal.addEventListener('click', function (event) {
+                if (event.target === modal) { closeModal(); }
+            });
+
+            // ---- Multi-select: add videos to a playlist ------------------------
+
+            function updateSelectionBar() {
+                var selectedCount = Object.keys(selectedVideoIds).length;
+                selectionBar.style.display = selectionMode ? 'flex' : 'none';
+                selectionCount.textContent = selectedCount + ' selected';
+                selectButton.querySelector('span').textContent = selectionMode ? 'Stop selecting' : 'Select videos';
+            }
+
+            function toggleSelection(videoId, tile, selectionBox) {
+                if (selectedVideoIds[videoId]) {
+                    delete selectedVideoIds[videoId];
+                } else {
+                    selectedVideoIds[videoId] = true;
+                }
+                selectionBox.checked = !!selectedVideoIds[videoId];
+                tile.style.outline = selectionBox.checked ? '3px solid #00a4dc' : 'none';
+                updateSelectionBar();
+            }
+
+            selectButton.addEventListener('click', function () {
+                selectionMode = !selectionMode;
+                if (currentMsxPage) { renderPage(currentMsxPage); }
+            });
+
+            page.querySelector('#ytClearSelectionButton').addEventListener('click', function () {
+                selectedVideoIds = {};
+                if (currentMsxPage) { renderPage(currentMsxPage); }
+            });
+
+            // Lets the user pick an existing playlist or create a new one.
+            page.querySelector('#ytAddToPlaylistButton').addEventListener('click', function () {
+                var selectedCount = Object.keys(selectedVideoIds).length;
+                if (selectedCount === 0) {
+                    setStatus('Select some videos first.');
+                    return;
+                }
+
+                ApiClient.getJSON(ApiClient.getUrl('msx/youtube/web/playlists')).then(function (playlists) {
+                    var entries = playlists.map(function (playlist) {
+                        return {
+                            icon: 'playlist_play',
+                            label: playlist.name + ' (' + playlist.videoCount + ')',
+                            onClick: function () {
+                                closeModal();
+                                addSelectedVideos({ playlistId: playlist.id });
+                            }
+                        };
+                    });
+
+                    entries.unshift({
+                        icon: 'playlist_add',
+                        label: 'New playlist...',
+                        onClick: function () {
+                            var name = window.prompt('Name for the new playlist');
+                            if (name && name.trim()) {
+                                closeModal();
+                                addSelectedVideos({ newPlaylistName: name.trim() });
+                            }
+                        }
+                    });
+
+                    showModal('Add ' + selectedCount + ' video(s) to...', entries);
+                }).catch(function () {
+                    setStatus('Could not load your playlists.');
+                });
+            });
+
+            // Sends the selection to the server in chunks of 50 (the YouTube lookup limit).
+            // For a new playlist, the first chunk creates it and later chunks add to it.
+            function addSelectedVideos(target) {
+                var allIds = Object.keys(selectedVideoIds);
+                var chunks = [];
+                for (var start = 0; start < allIds.length; start += 50) {
+                    chunks.push(allIds.slice(start, start + 50));
+                }
+
+                var playlistId = target.playlistId || null;
+                var newPlaylistName = target.newPlaylistName || null;
+                var totalAdded = 0;
+                var playlistName = '';
+
+                setStatus('Adding videos...');
+                var chain = Promise.resolve();
+                chunks.forEach(function (chunk) {
+                    chain = chain.then(function () {
+                        var parameters = { videos: chunk.join(',') };
+                        if (playlistId) {
+                            parameters.playlistId = playlistId;
+                        } else {
+                            parameters.newPlaylistName = newPlaylistName;
+                        }
+                        return ApiClient.getJSON(ApiClient.getUrl('msx/youtube/web/add', parameters)).then(function (result) {
+                            totalAdded += result.addedCount;
+                            playlistName = result.playlistName;
+                            playlistId = result.playlistId;
+                        });
+                    });
+                });
+
+                chain.then(function () {
+                    setStatus('Added ' + totalAdded + ' video(s) to "' + playlistName + '".');
+                    selectedVideoIds = {};
+                    if (currentMsxPage) { renderPage(currentMsxPage); }
+                }).catch(function () {
+                    setStatus('Could not add the videos. Check the YouTube API key and quota.');
+                });
+            }
+
+            // ---- Player --------------------------------------------------------
+
+            function playVideo(index) {
+                if (index < 0 || index >= videosOnPage.length) { return; }
+                currentVideoIndex = index;
+                var video = videosOnPage[index];
+                playerTitle.textContent = video.title;
+                optionsButton.style.display = video.panelAction ? '' : 'none';
+                previousButton.style.display = '';
+                nextButton.style.display = '';
+
+                // Embedding YouTube directly from this page fails with error 153, but the MSX route
+                // works. So load the MSX web app in the iframe and hand it a one-page definition that
+                // runs the same player action the MSX route uses.
+                var playerDefinition = {
+                    type: 'pages',
+                    pages: [{
+                        action: video.action,
+                        items: [{ layout: '0,0,12,6', type: 'default' }]
+                    }]
+                };
+
+                // btoa() only handles Latin-1, so go through UTF-8 first to be safe with any characters.
+                var base64Definition = btoa(unescape(encodeURIComponent(JSON.stringify(playerDefinition))));
+
+                playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') +
+                    '/?start=content:json:' + encodeURIComponent(base64Definition);
+                overlay.style.display = 'flex';
+            }
+
+            function closePlayer() {
+                playerFrame.src = 'about:blank';
+                overlay.style.display = 'none';
+            }
+
+            // ---- Play all ------------------------------------------------------
+
+            var playAllButton = page.querySelector('#ytPlayAllButton');
+            var previousButton = page.querySelector('#ytPreviousButton');
+            var nextButton = page.querySelector('#ytNextButton');
+
+            // "Play all" is offered whenever the page has videos.
+            function updatePlayAllButton() {
+                playAllButton.style.display = videosOnPage.length > 0 ? '' : 'none';
+            }
+
+            // The server keeps the list of video IDs under a random session ID and serves one MSX "pages"
+            // definition per video. Each page auto-plays its video, and its full-screen item loads the
+            // next page when selected (the Next button, inside the MSX iframe).
+            playAllButton.addEventListener('click', function () {
+                var videoIds = videosOnPage.map(function (video) { return video.id; });
+                if (videoIds.length === 0) { return; }
+
+                setStatus('Starting playback...');
+                ApiClient.getJSON(ApiClient.getUrl('msx/youtube/web/playsession', { videos: videoIds.join(',') })).then(function (session) {
+                    setStatus('');
+                    playerTitle.textContent = 'Playing ' + session.videoCount + ' videos. When one ends, select the picture to play the next.';
+
+                    // The MSX page moves between videos on its own, so this page cannot know which one is
+                    // showing. Previous/Next/Options would go out of step, so they are hidden in this mode.
+                    previousButton.style.display = 'none';
+                    nextButton.style.display = 'none';
+                    optionsButton.style.display = 'none';
+
+                    playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') + '/?start=content:' + encodeURIComponent(session.firstUrl);
+                    overlay.style.display = 'flex';
+                }).catch(function () {
+                    setStatus('Could not start playback.');
+                });
+            });
+
+            page.querySelector('#ytPreviousButton').addEventListener('click', function () { playVideo(currentVideoIndex - 1); });
+            page.querySelector('#ytNextButton').addEventListener('click', function () { playVideo(currentVideoIndex + 1); });
+            page.querySelector('#ytCloseButton').addEventListener('click', closePlayer);
+
+            // The same options panel MSX shows while watching: open the channel, save to a playlist.
+            optionsButton.addEventListener('click', function () {
+                var video = videosOnPage[currentVideoIndex];
+                if (video && video.panelAction) { handleAction(video.panelAction, -1); }
+            });
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key !== 'Escape') { return; }
+                if (modal.style.display !== 'none') {
+                    closeModal();
+                } else if (overlay.style.display !== 'none') {
+                    closePlayer();
+                }
+            });
+
+            // ---- My settings (every user has their own) ------------------------
+
+            function settingsUrl(path) {
+                return ApiClient.getUrl('msx/youtube/web/' + path);
+            }
+
+            function postJson(url, body) {
+                return ApiClient.ajax({
+                    type: 'POST',
+                    url: url,
+                    data: JSON.stringify(body),
+                    contentType: 'application/json',
+                    dataType: 'json'
+                });
+            }
+
+            function fillSettings(settings) {
+                var apiKeyInput = page.querySelector('#ytSettingApiKey');
+                apiKeyInput.value = '';
+                apiKeyInput.placeholder = settings.hasApiKey
+                    ? 'Key saved (' + settings.apiKeyHint + ')'
+                    : (settings.sharedKeyAvailable ? "Using the server's shared key, or paste your own" : 'Paste your YouTube API key');
+
+                page.querySelector('#ytSettingAccessKey').value = settings.accessKey;
+                page.querySelector('#ytSettingPlayerUrl').value = settings.playerPluginUrl;
+                page.querySelector('#ytSettingMsxWebAppUrl').value = settings.msxWebAppUrl;
+                page.querySelector('#ytSettingResultsPerPage').value = settings.resultsPerPage;
+                page.querySelector('#ytStartUrl').textContent = settings.msxStartUrl;
+                page.querySelector('#ytWebUiUrl').textContent = settings.webUiUrl;
+            }
+
+            // Anyone signed in to Jellyfin gets their own settings; if loading fails the section stays hidden.
+            function loadSettings() {
+                ApiClient.getJSON(settingsUrl('settings')).then(function (settings) {
+                    fillSettings(settings);
+                    settingsSection.style.display = 'block';
+                }).catch(function () {
+                    settingsSection.style.display = 'none';
+                });
+            }
+
+            page.querySelector('#ytSettingsForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+
+                var update = {
+                    PlayerPluginUrl: page.querySelector('#ytSettingPlayerUrl').value.trim(),
+                    MsxWebAppUrl: page.querySelector('#ytSettingMsxWebAppUrl').value.trim(),
+                    ResultsPerPage: parseInt(page.querySelector('#ytSettingResultsPerPage').value, 10) || 24
+                };
+
+                // The key is only sent when something was typed, so an empty box keeps the saved one.
+                var typedKey = page.querySelector('#ytSettingApiKey').value.trim();
+                if (typedKey) {
+                    update.YouTubeApiKey = typedKey;
+                }
+
+                postJson(settingsUrl('settings'), update).then(function () {
+                    setStatus('Settings saved. Reload the page for address changes to apply.');
+                    loadSettings();
+                }).catch(function () {
+                    setStatus('Could not save. The addresses must start with http:// or https://.');
+                });
+                return false;
+            });
+
+            page.querySelector('#ytRemoveApiKeyButton').addEventListener('click', function () {
+                postJson(settingsUrl('settings'), { YouTubeApiKey: '' }).then(function () {
+                    setStatus('Your API key was removed.');
+                    loadSettings();
+                });
+            });
+
+            page.querySelector('#ytNewAccessKeyButton').addEventListener('click', function () {
+                if (!window.confirm('Your current MSX addresses will stop working until you use the new ones. Continue?')) {
+                    return;
+                }
+                ApiClient.ajax({ type: 'POST', url: settingsUrl('settings/access-key'), dataType: 'json' }).then(function () {
+                    setStatus('New access key created. Update the addresses you use in Media Station X.');
+                    loadSettings();
+                });
+            });
+
+            // ---- Toolbar and start-up ------------------------------------------
+
+            page.querySelector('#ytBackButton').addEventListener('click', function () {
+                if (visitedUrls.length > 1) {
+                    visitedUrls.pop();
+                    loadPage(visitedUrls[visitedUrls.length - 1], false);
+                }
+            });
+
+            page.querySelector('#ytHomeButton').addEventListener('click', function () {
+                visitedUrls = [];
+                loadPage(ApiClient.getUrl('msx/youtube/start'), true);
+            });
+
+            page.addEventListener('pageshow', function () {
+                if (visitedUrls.length === 0) {
+                    loadPage(ApiClient.getUrl('msx/youtube/start'), true);
+                }
+                loadSettings();
+            });
+
+            page.addEventListener('pagehide', function () {
+                closePlayer();
+                closeModal();
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

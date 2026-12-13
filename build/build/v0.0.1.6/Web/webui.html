@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Youtube Plugin</title>
+    <style>
+        /* Dark look to match Jellyfin's default theme, so the page blends in when shown in an iframe. */
+        html, body { margin: 0; background: #101010; color: #e8e8e8; font-family: "Noto Sans", Arial, sans-serif; }
+        .page { padding: 1.5em 3%; }
+        h1.pageTitle { margin: 0 0 1em 0; font-size: 1.8em; font-weight: 500; }
+        section { margin-bottom: 2.5em; }
+        section h2 { margin: 0 0 0.6em 0; font-size: 1.4em; font-weight: 500; }
+        [hidden] { display: none !important; }
+
+        .buttonRow { display: flex; flex-wrap: wrap; gap: 0.6em; margin-bottom: 1em; }
+        .button { background: #00a4dc; color: #fff; border: 0; border-radius: 4px; padding: 0.6em 1.2em; font-size: 1em; cursor: pointer; }
+        .button:hover, .button:focus { filter: brightness(1.15); outline: none; }
+        .button.secondary { background: rgba(255, 255, 255, 0.12); }
+
+        /* A horizontally scrolling row of cards, like Jellyfin's library rows. */
+        .cardRow { display: flex; gap: 1em; overflow-x: auto; padding-bottom: 0.6em; }
+        .card { flex: 0 0 230px; cursor: pointer; }
+        .cardImage { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; background: #2a2a2a center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 2.4em; color: #777; transition: transform 0.15s; }
+        .card:hover .cardImage, .card:focus .cardImage { transform: scale(1.04); }
+        .card:focus { outline: none; }
+        .cardTitle { margin-top: 0.45em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cardSubtitle { opacity: 0.65; font-size: 0.85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .emptyMessage { opacity: 0.65; }
+
+        .infoButton { position: absolute; top: 0.4em; right: 0.4em; width: 1.7em; height: 1.7em; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 0.45em; font-weight: bold; cursor: pointer; }
+
+        .toolbar { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; margin-bottom: 1em; }
+        .toolbar h2 { margin: 0; font-size: 1.4em; font-weight: 500; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1em; }
+        .grid .card { flex: none; }
+
+        #status { margin-top: 1em; opacity: 0.85; }
+
+        /* Full-screen video player */
+        #playerOverlay { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.96); flex-direction: column; display: flex; }
+        #playerBar { display: flex; align-items: center; gap: 0.8em; padding: 0.7em 1em; flex-wrap: wrap; }
+        #playerTitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #playerFrame { flex: 1; width: 100%; border: 0; }
+
+        /* Pop-up for the video options panel */
+        #modal { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; }
+        #modalBox { width: min(32em, 92vw); max-height: 80vh; overflow-y: auto; padding: 1.2em; border-radius: 8px; background: #202020; }
+        #modalBox h3 { margin-top: 0; }
+        #modalList .button { display: block; width: 100%; margin: 0.3em 0; text-align: left; }
+    </style>
+</head>
+<body>
+<div class="page">
+    <h1 class="pageTitle">Youtube Plugin</h1>
+
+    <!-- Landing view: the user's saved channels and playlists -->
+    <div id="landingView">
+        <section>
+            <h2>My Channels</h2>
+            <div class="buttonRow">
+                <button class="button" id="searchChannelsButton" type="button">Search channels</button>
+                <button class="button" id="searchVideosButton" type="button">Search videos</button>
+            </div>
+            <div class="cardRow" id="channelCards"></div>
+        </section>
+
+        <section>
+            <h2>My Playlists</h2>
+            <div class="buttonRow">
+                <button class="button" id="searchPlaylistsButton" type="button">Search playlists</button>
+                <button class="button" id="addPlaylistButton" type="button">Add playlist</button>
+            </div>
+            <div class="cardRow" id="playlistCards"></div>
+        </section>
+    </div>
+
+    <!-- Content view: search results, channel uploads, playlists -->
+    <div id="contentView" hidden>
+        <div class="toolbar">
+            <button class="button secondary" id="backButton" type="button">Back</button>
+            <button class="button" id="playAllButton" type="button" hidden>Play all</button>
+            <h2 id="contentHeadline"></h2>
+        </div>
+        <div class="grid" id="contentGrid"></div>
+    </div>
+
+    <div id="status"></div>
+</div>
+
+<div id="playerOverlay" hidden>
+    <div id="playerBar">
+        <button class="button secondary" id="previousButton" type="button">Previous</button>
+        <button class="button secondary" id="nextButton" type="button">Next</button>
+        <button class="button secondary" id="optionsButton" type="button">Options</button>
+        <button class="button secondary" id="closePlayerButton" type="button">Close</button>
+        <span id="playerTitle"></span>
+    </div>
+    <iframe id="playerFrame" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+</div>
+
+<div id="modal" hidden>
+    <div id="modalBox">
+        <h3 id="modalHeadline"></h3>
+        <div id="modalList"></div>
+        <button class="button secondary" id="closeModalButton" type="button" style="width: 100%; margin-top: 0.8em;">Close</button>
+    </div>
+</div>
+
+<!-- Loaded from the plugin too (the address is relative to /msx/youtube/webui). -->
+<script src="webui.js"></script>
+</body>
+</html>

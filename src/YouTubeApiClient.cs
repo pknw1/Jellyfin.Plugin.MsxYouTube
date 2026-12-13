@@ -20,6 +20,9 @@ public record YouTubeListItem(string Id, string Title, string ThumbnailUrl, stri
 /// <summary>One page of results plus the token for the next page (null on the last page).</summary>
 public record YouTubePage(List<YouTubeListItem> Items, string? NextPageToken);
 
+/// <summary>The YouTube API key and page size to use for one request (they differ per user).</summary>
+public record YouTubeAccess(string ApiKey, int ResultsPerPage);
+
 /// <summary>
 /// Thin wrapper around the YouTube Data API v3. Responses are cached because
 /// the default quota is only 10,000 units per day (a search costs 100 units).
@@ -42,6 +45,7 @@ public class YouTubeApiClient
 
     /// <summary>Searches YouTube for videos, channels or playlists (100 quota units).</summary>
     public Task<YouTubePage> SearchAsync(
+        YouTubeAccess access,
         YouTubeSearchType searchType,
         string query,
         string? pageToken,
@@ -52,11 +56,11 @@ public class YouTubeApiClient
             ["part"] = "snippet",
             ["type"] = searchType.ToString().ToLowerInvariant(),
             ["q"] = query,
-            ["maxResults"] = GetResultsPerPage().ToString()
+            ["maxResults"] = ClampResultsPerPage(access.ResultsPerPage).ToString()
         };
         AddPageToken(parameters, pageToken);
 
-        return GetCachedPageAsync("search", parameters, ParseSearchResults, cancellationToken);
+        return GetCachedPageAsync(access, "search", parameters, ParseSearchResults, cancellationToken);
     }
 
     /// <summary>
@@ -64,6 +68,7 @@ public class YouTubeApiClient
     /// simply a playlist, so this serves both channels and playlists.
     /// </summary>
     public Task<YouTubePage> GetPlaylistVideosAsync(
+        YouTubeAccess access,
         string playlistId,
         string? pageToken,
         CancellationToken cancellationToken)
@@ -72,17 +77,17 @@ public class YouTubeApiClient
         {
             ["part"] = "snippet",
             ["playlistId"] = playlistId,
-            ["maxResults"] = GetResultsPerPage().ToString()
+            ["maxResults"] = ClampResultsPerPage(access.ResultsPerPage).ToString()
         };
         AddPageToken(parameters, pageToken);
 
-        return GetCachedPageAsync("playlistItems", parameters, ParsePlaylistItems, cancellationToken);
+        return GetCachedPageAsync(access, "playlistItems", parameters, ParsePlaylistItems, cancellationToken);
     }
 
     /// <summary>Looks up one video's title, thumbnail and channel (1 quota unit). Returns null if not found.</summary>
-    public async Task<YouTubeListItem?> GetVideoAsync(string videoId, CancellationToken cancellationToken)
+    public async Task<YouTubeListItem?> GetVideoAsync(YouTubeAccess access, string videoId, CancellationToken cancellationToken)
     {
-        var page = await GetVideosAsync(new[] { videoId }, cancellationToken).ConfigureAwait(false);
+        var page = await GetVideosAsync(access, new[] { videoId }, cancellationToken).ConfigureAwait(false);
         return page.Items.FirstOrDefault();
     }
 
@@ -90,7 +95,7 @@ public class YouTubeApiClient
     /// Looks up up to 50 videos in a single call (1 quota unit in total).
     /// Videos that are private or removed are simply missing from the result.
     /// </summary>
-    public Task<YouTubePage> GetVideosAsync(IReadOnlyList<string> videoIds, CancellationToken cancellationToken)
+    public Task<YouTubePage> GetVideosAsync(YouTubeAccess access, IReadOnlyList<string> videoIds, CancellationToken cancellationToken)
     {
         // Note: the API does not allow "maxResults" together with an "id" filter.
         var parameters = new Dictionary<string, string>
@@ -99,7 +104,7 @@ public class YouTubeApiClient
             ["id"] = string.Join(",", videoIds.Take(50))
         };
 
-        return GetCachedPageAsync("videos", parameters, ParseVideos, cancellationToken);
+        return GetCachedPageAsync(access, "videos", parameters, ParseVideos, cancellationToken);
     }
 
     /// <summary>
@@ -163,8 +168,7 @@ public class YouTubeApiClient
     // Request plumbing
     // ---------------------------------------------------------------------
 
-    private static int GetResultsPerPage() =>
-        Math.Clamp(Plugin.Instance!.Configuration.ResultsPerPage, 1, 50);
+    private static int ClampResultsPerPage(int resultsPerPage) => Math.Clamp(resultsPerPage, 1, 50);
 
     private static void AddPageToken(Dictionary<string, string> parameters, string? pageToken)
     {
@@ -176,6 +180,7 @@ public class YouTubeApiClient
 
     /// <summary>Returns a cached page if we have one, otherwise calls YouTube and caches the result.</summary>
     private async Task<YouTubePage> GetCachedPageAsync(
+        YouTubeAccess access,
         string endpoint,
         Dictionary<string, string> parameters,
         Func<JsonElement, YouTubePage> parseResponse,
@@ -189,7 +194,7 @@ public class YouTubeApiClient
             return cachedPage;
         }
 
-        using var document = await SendApiRequestAsync(endpoint, parameters, cancellationToken).ConfigureAwait(false);
+        using var document = await SendApiRequestAsync(access, endpoint, parameters, cancellationToken).ConfigureAwait(false);
         var page = parseResponse(document.RootElement);
 
         var cacheMinutes = Plugin.Instance!.Configuration.CacheMinutes;
@@ -202,14 +207,15 @@ public class YouTubeApiClient
     }
 
     private async Task<JsonDocument> SendApiRequestAsync(
+        YouTubeAccess access,
         string endpoint,
         Dictionary<string, string> parameters,
         CancellationToken cancellationToken)
     {
-        var apiKey = Plugin.Instance!.Configuration.YouTubeApiKey;
+        var apiKey = access.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            throw new InvalidOperationException("No YouTube API key is set. Add one in the plugin settings.");
+            throw new InvalidOperationException("No YouTube API key is set. Add yours under Settings on the YouTube page.");
         }
 
         var queryString = string.Join("&", parameters.Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value)}"));
