@@ -36,13 +36,27 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override string Description =>
         "Browse and play YouTube (search, channels, saved playlists) from Media Station X.";
 
-    /// <summary>Registers the embedded settings page for the Jellyfin dashboard.</summary>
+    /// <summary>Registers the settings page and the in-Jellyfin YouTube browser page.</summary>
     public IEnumerable<PluginPageInfo> GetPages()
     {
+        // 1) Settings page (reached from Dashboard > Plugins).
         yield return new PluginPageInfo
         {
             Name = Name,
             EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html"
+        };
+
+        // 2) The YouTube browser, a normal Jellyfin page that renders the same content MSX gets.
+        //    It is always reachable at #/configurationpage?name=MsxYouTubeBrowser;
+        //    the side-menu entry only appears when enabled in the settings.
+        yield return new PluginPageInfo
+        {
+            Name = "MsxYouTubeBrowser",
+            DisplayName = "YouTube (MSX)",
+            EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.youtubePage.html",
+            EnableInMainMenu = Configuration.ShowSidebarEntry,
+            MenuSection = "server",
+            MenuIcon = "smart_display"
         };
     }
 }
