@@ -1,4 +1,10 @@
+
+using System;
+using System.Collections.Generic;
+
 using Jellyfin.Plugin.MsxYouTube.Configuration;
+using Jellyfin.Plugin.MsxYouTube.HomeSections;
+
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
@@ -7,45 +13,81 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.MsxYouTube;
 
 /// <summary>
-/// Entry point Jellyfin loads. It exposes the settings page in the dashboard
-/// and gives the rest of the plugin access to the saved configuration.
+/// Entry point Jellyfin loads.
 /// </summary>
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
-    public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer)
+    public Plugin(
+        IApplicationPaths applicationPaths,
+        IXmlSerializer xmlSerializer)
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
+
+        // Register YouTube with Home Screen Sections.
+        RegisterHomeSection();
     }
 
-    /// <summary>Lets other classes reach the plugin (and its configuration) statically.</summary>
+    /// <summary>
+    /// Lets other classes reach the plugin.
+    /// </summary>
     public static Plugin? Instance { get; private set; }
 
     public override string Name => "MSX YouTube";
 
-    public override Guid Id => Guid.Parse("b7e4c1a2-5d3f-4e8a-9c6b-2f1a7d8e9b30");
+    public override Guid Id =>
+        Guid.Parse("b7e4c1a2-5d3f-4e8a-9c6b-2f1a7d8e9b30");
 
     public override string Description =>
         "Browse and play YouTube (search, channels, saved playlists) from Media Station X.";
 
-    /// <summary>Registers the settings page and the in-Jellyfin YouTube browser page.</summary>
+    /// <summary>
+    /// Registers the YouTube section with Home Screen Sections.
+    /// </summary>
+    private void RegisterHomeSection()
+    {
+        try
+        {
+            bool registered = YouTubeHomeSection.Register();
+
+            if (registered)
+            {
+                Console.WriteLine(
+                    "[MSX YouTube] Home Screen Section registered.");
+            }
+            else
+            {
+                Console.WriteLine(
+                    "[MSX YouTube] Home Screen Sections plugin not found or registration failed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"[MSX YouTube] Home section registration error: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Registers the settings page and YouTube browser page.
+    /// </summary>
     public IEnumerable<PluginPageInfo> GetPages()
     {
-        // 1) Settings page (reached from Dashboard > Plugins).
+        // Settings page.
         yield return new PluginPageInfo
         {
             Name = Name,
-            EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html"
+            EmbeddedResourcePath =
+                $"{GetType().Namespace}.Configuration.configPage.html"
         };
 
-        // 2) The YouTube browser, a normal Jellyfin page that renders the same content MSX gets.
-        //    It is always reachable at #/configurationpage?name=MsxYouTubeBrowser;
-        //    the side-menu entry only appears when enabled in the settings.
+        // YouTube browser page.
         yield return new PluginPageInfo
         {
             Name = "MsxYouTubeBrowser",
             DisplayName = "YouTube (MSX)",
-            EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.youtubePage.html",
+            EmbeddedResourcePath =
+                $"{GetType().Namespace}.Configuration.youtubePage.html",
             EnableInMainMenu = Configuration.ShowSidebarEntry,
             MenuSection = "server",
             MenuIcon = "smart_display"
