@@ -22,7 +22,7 @@ Every Jellyfin user has their own API key, channels and playlists.
 ## How users and data work
 
 - **Per user, in their own file:** `<Jellyfin config>/plugins/configurations/Jellyfin.Plugin.MsxYouTube/users/<userId>.json`
-  holds that user's settings (YouTube API key, access key, player page, MSX web app address, results per
+  holds that user's settings (YouTube API key, access key, player page, results per
   page), saved channels and saved playlists with their videos. Users never see each other's data.
   The file is created with defaults the first time a user opens the plugin.
 - **Server-wide (administrator):** Dashboard > Plugins > MSX YouTube: an optional shared API key,
@@ -58,10 +58,15 @@ Jellyfin page shows it on the tile and as "Options" in the player) with "open th
 **Selecting several videos (Jellyfin page):** "Select videos", tick videos (the selection survives paging),
 then "Add to playlist..." to pick a playlist or create one.
 
-**Play all:** pages with videos show "Play all", which plays the videos on the page one after another.
-The list is held under a random session ID for 12 hours; each video is served as its own MSX "pages"
-definition (`/msx/youtube/play/{session}/{index}`) whose full-screen item loads the next video. While it
-runs, the Jellyfin player's Previous/Next/Options buttons are hidden.
+**Playback in Jellyfin:** the Jellyfin pages (the YouTube page and the standalone page) play videos in a
+direct YouTube embed. The player iframe must carry `referrerpolicy="strict-origin-when-cross-origin"`;
+without a referrer YouTube answers with error 153. (Media Station X itself still plays through its own
+YouTube player page.)
+
+**Play all:** pages with videos show "Play all", which gives the videos on the page to YouTube's player as one
+playlist (`embed/<first>?playlist=<the rest>`), so it moves from one to the next by itself and its own
+controls skip. It plays the videos currently on the page, so keyword filters and "results per page" apply.
+While it runs, the Previous/Next/Options buttons are hidden, because this page cannot tell which video is showing.
 
 **Standalone page:** `/msx/youtube/webui` is a simpler "Youtube Plugin" page with "My Channels" and
 "My Playlists" card rows. It is meant for an iframe (for example Custom Tabs). Put your own key in its
@@ -84,11 +89,11 @@ All need `?key=<access key>` or a Jellyfin login, except the two marked "open".
 | `/msx/youtube/channels`, `/playlists`, `/ytplaylist/{id}`, `/myplaylist/{id}` | Saved channels, playlists, public playlists |
 | `/msx/youtube/myplaylist/{id}/addvideo?video=` | Save one video (answers with a panel) |
 | `/msx/youtube/web/playlists`, `/web/channels` | Cards for the standalone page |
-| `/msx/youtube/web/add`, `/web/playsession` | Add several videos; start "Play all" |
+| `/msx/youtube/web/add` | Add several videos to a playlist |
 | `/msx/youtube/web/settings` (GET, POST), `/web/settings/access-key` (POST) | My settings (Jellyfin login only) |
 | `/msx/youtube/web/admin/adopt-legacy` (POST) | One-time migration (administrators) |
 | `/msx/youtube/webui`, `/webui.js` | The standalone page (open) |
-| `/msx/youtube/play/{session}/{index}` | One video of a "Play all" run (open; the session ID is the secret) |
+| `/msx/youtube/web/playsession`, `/play/{session}/{index}` | MSX "pages" play sessions. Not used by the Jellyfin pages any more; kept for MSX use |
 
 ## Notes
 

@@ -51,11 +51,6 @@
                 </div>
 
                 <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="MsxWebAppUrl">MSX web app address (for playback inside Jellyfin)</label>
-                    <input id="MsxWebAppUrl" type="text" is="emby-input" />
-                </div>
-
-                <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="ResultsPerPage">Results per page (1-50)</label>
                     <input id="ResultsPerPage" type="number" min="1" max="50" is="emby-input" />
                 </div>
@@ -123,7 +118,6 @@
                     page.querySelector('#CacheMinutes').value = config.CacheMinutes;
                     page.querySelector('#ShowSidebarEntry').checked = !!config.ShowSidebarEntry;
                     page.querySelector('#PlayerPluginUrl').value = config.PlayerPluginUrl || '';
-                    page.querySelector('#MsxWebAppUrl').value = config.MsxWebAppUrl || '';
                     page.querySelector('#ResultsPerPage').value = config.ResultsPerPage;
                     showLegacySection(config);
                     Dashboard.hideLoadingMsg();
@@ -139,7 +133,6 @@
                     config.CacheMinutes = parseInt(page.querySelector('#CacheMinutes').value, 10) || 0;
                     config.ShowSidebarEntry = page.querySelector('#ShowSidebarEntry').checked;
                     config.PlayerPluginUrl = page.querySelector('#PlayerPluginUrl').value.trim();
-                    config.MsxWebAppUrl = page.querySelector('#MsxWebAppUrl').value.trim();
                     config.ResultsPerPage = parseInt(page.querySelector('#ResultsPerPage').value, 10) || 24;
                     ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);

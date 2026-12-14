@@ -96,7 +96,8 @@
         <button class="button secondary" id="closePlayerButton" type="button">Close</button>
         <span id="playerTitle"></span>
     </div>
-    <iframe id="playerFrame" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+    <!-- referrerpolicy matters: without a referrer YouTube refuses to play embedded videos (error 153). -->
+    <iframe id="playerFrame" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 </div>
 
 <div id="modal" hidden>

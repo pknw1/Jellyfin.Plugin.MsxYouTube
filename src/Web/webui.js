@@ -1,9 +1,6 @@
 (function () {
     'use strict';
 
-    // Used until the server tells us which MSX web app address is configured.
-    var defaultMsxWebAppUrl = 'https://msx.benzac.de';
-
     // ---- Where we are and how we are allowed in --------------------------------
 
     // This page lives at <server>/msx/youtube/webui, so everything before that is the server's base path
@@ -54,8 +51,6 @@
     // Videos on the current content page, so Previous/Next and Options can use them.
     var videosOnPage = [];
     var currentVideoIndex = -1;
-
-    var msxWebAppUrl = defaultMsxWebAppUrl;
 
     function setStatus(message) {
         statusElement.textContent = message || '';
@@ -229,10 +224,6 @@
 
     function renderContent(msxPage) {
         contentHeadline.textContent = msxPage.headline || '';
-        if (msxPage.msxWebAppUrl) {
-            msxWebAppUrl = msxPage.msxWebAppUrl;
-        }
-
         contentGrid.innerHTML = '';
         videosOnPage = [];
         (msxPage.items || []).forEach(function (item) {
@@ -397,21 +388,9 @@
         previousButton.hidden = false;
         nextButton.hidden = false;
 
-        // Embedding YouTube directly fails with error 153, so load the MSX web app in the iframe and
-        // give it a one-page definition that runs the same player action the MSX route uses.
-        var playerDefinition = {
-            type: 'pages',
-            pages: [{
-                action: video.action,
-                items: [{ layout: '0,0,12,6', type: 'default' }]
-            }]
-        };
-
-        // btoa() only handles Latin-1, so go through UTF-8 first to be safe with any characters.
-        var base64Definition = btoa(unescape(encodeURIComponent(JSON.stringify(playerDefinition))));
-
-        playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') +
-            '/?start=content:json:' + encodeURIComponent(base64Definition);
+        // A direct YouTube embed. The player iframe carries referrerpolicy="strict-origin-when-cross-origin"
+        // (see webui.html); without a referrer YouTube answers with error 153.
+        playerFrame.src = buildYouTubeEmbedUrl(video.id, []);
         playerOverlay.hidden = false;
     }
 
@@ -420,27 +399,31 @@
         playerOverlay.hidden = true;
     }
 
-    // "Play all": the server keeps the list of video IDs under a random session ID and serves one MSX
-    // "pages" definition per video. Each page auto-plays its video, and its full-screen item loads the
-    // next page when selected (the Next button, inside the MSX iframe).
+    // The address of YouTube's embedded player. The "playlist" parameter lists the videos to play after
+    // the first one, and YouTube moves on to them by itself.
+    function buildYouTubeEmbedUrl(firstVideoId, followingVideoIds) {
+        var url = 'https://www.youtube.com/embed/' + encodeURIComponent(firstVideoId) + '?autoplay=1&rel=0';
+        if (followingVideoIds.length > 0) {
+            url += '&playlist=' + followingVideoIds.map(encodeURIComponent).join(',');
+        }
+        return url;
+    }
+
+    // "Play all": the videos on the page go to YouTube's player as one playlist, which plays them in turn.
     function playAll() {
         var videoIds = videosOnPage.map(function (video) { return video.id; });
         if (videoIds.length === 0) { return; }
 
-        setStatus('Starting playback...');
-        fetchJson(apiUrl('web/playsession', { videos: videoIds.join(',') })).then(function (session) {
-            setStatus('');
-            playerTitle.textContent = 'Playing ' + session.videoCount + ' videos. When one ends, select the picture to play the next.';
+        playerTitle.textContent = 'Playing ' + videoIds.length + ' videos. Use the player controls to skip.';
 
-            // The MSX page moves between videos on its own, so this page cannot know which one is showing.
-            // Previous/Next/Options would go out of step, so they are hidden in this mode.
-            previousButton.hidden = true;
-            nextButton.hidden = true;
-            optionsButton.hidden = true;
+        // YouTube moves between videos on its own, so this page cannot know which one is showing.
+        // Previous/Next/Options would go out of step, so they are hidden in this mode.
+        previousButton.hidden = true;
+        nextButton.hidden = true;
+        optionsButton.hidden = true;
 
-            playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') + '/?start=content:' + encodeURIComponent(session.firstUrl);
-            playerOverlay.hidden = false;
-        }).catch(function (error) { setStatus(describeError(error)); });
+        playerFrame.src = buildYouTubeEmbedUrl(videoIds[0], videoIds.slice(1));
+        playerOverlay.hidden = false;
     }
 
     playAllButton.addEventListener('click', playAll);

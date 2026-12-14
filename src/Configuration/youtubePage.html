@@ -59,11 +59,6 @@
                     </div>
 
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="ytSettingMsxWebAppUrl">MSX web app address (for playback inside Jellyfin)</label>
-                        <input id="ytSettingMsxWebAppUrl" type="text" is="emby-input" />
-                    </div>
-
-                    <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="ytSettingResultsPerPage">Results per page (1-50)</label>
                         <input id="ytSettingResultsPerPage" type="number" min="1" max="50" is="emby-input" />
                     </div>
@@ -91,7 +86,8 @@
             <button is="emby-button" type="button" class="raised" id="ytCloseButton"><span>Close</span></button>
             <span id="ytPlayerTitle" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
         </div>
-        <iframe id="ytPlayerFrame" style="flex: 1; width: 100%; border: 0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+        <!-- referrerpolicy matters: without a referrer YouTube refuses to play embedded videos (error 153). -->
+        <iframe id="ytPlayerFrame" title="YouTube video player" style="flex: 1; width: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
     </div>
 
     <!-- Pop-up used for the video options panel and for choosing a playlist -->
@@ -131,9 +127,6 @@
             // The videos on the current page: title, MSX play action and the options-panel action.
             var videosOnPage = [];
             var currentVideoIndex = -1;
-
-            // Where the MSX web app lives; the server sends it with every page (see Settings).
-            var msxWebAppUrl = 'https://msx.benzac.de';
 
             // Multi-select state. Selected IDs are kept while paging so a selection can span pages.
             var selectionMode = false;
@@ -177,9 +170,6 @@
             function renderPage(msxPage) {
                 currentMsxPage = msxPage;
                 headlineElement.textContent = msxPage.headline || '';
-                if (msxPage.msxWebAppUrl) {
-                    msxWebAppUrl = msxPage.msxWebAppUrl;
-                }
 
                 grid.innerHTML = '';
                 videosOnPage = [];
@@ -505,22 +495,9 @@
                 previousButton.style.display = '';
                 nextButton.style.display = '';
 
-                // Embedding YouTube directly from this page fails with error 153, but the MSX route
-                // works. So load the MSX web app in the iframe and hand it a one-page definition that
-                // runs the same player action the MSX route uses.
-                var playerDefinition = {
-                    type: 'pages',
-                    pages: [{
-                        action: video.action,
-                        items: [{ layout: '0,0,12,6', type: 'default' }]
-                    }]
-                };
-
-                // btoa() only handles Latin-1, so go through UTF-8 first to be safe with any characters.
-                var base64Definition = btoa(unescape(encodeURIComponent(JSON.stringify(playerDefinition))));
-
-                playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') +
-                    '/?start=content:json:' + encodeURIComponent(base64Definition);
+                // A direct YouTube embed. The player iframe carries referrerpolicy="strict-origin-when-cross-origin"
+                // (see the markup above); without a referrer YouTube answers with error 153.
+                playerFrame.src = buildYouTubeEmbedUrl(video.id, []);
                 overlay.style.display = 'flex';
             }
 
@@ -540,29 +517,31 @@
                 playAllButton.style.display = videosOnPage.length > 0 ? '' : 'none';
             }
 
-            // The server keeps the list of video IDs under a random session ID and serves one MSX "pages"
-            // definition per video. Each page auto-plays its video, and its full-screen item loads the
-            // next page when selected (the Next button, inside the MSX iframe).
+            // The address of YouTube's embedded player. The "playlist" parameter lists the videos to play
+            // after the first one, and YouTube moves on to them by itself.
+            function buildYouTubeEmbedUrl(firstVideoId, followingVideoIds) {
+                var url = 'https://www.youtube.com/embed/' + encodeURIComponent(firstVideoId) + '?autoplay=1&rel=0';
+                if (followingVideoIds.length > 0) {
+                    url += '&playlist=' + followingVideoIds.map(encodeURIComponent).join(',');
+                }
+                return url;
+            }
+
+            // "Play all": the videos on the page go to YouTube's player as one playlist, which plays them in turn.
             playAllButton.addEventListener('click', function () {
                 var videoIds = videosOnPage.map(function (video) { return video.id; });
                 if (videoIds.length === 0) { return; }
 
-                setStatus('Starting playback...');
-                ApiClient.getJSON(ApiClient.getUrl('msx/youtube/web/playsession', { videos: videoIds.join(',') })).then(function (session) {
-                    setStatus('');
-                    playerTitle.textContent = 'Playing ' + session.videoCount + ' videos. When one ends, select the picture to play the next.';
+                playerTitle.textContent = 'Playing ' + videoIds.length + ' videos. Use the player controls to skip.';
 
-                    // The MSX page moves between videos on its own, so this page cannot know which one is
-                    // showing. Previous/Next/Options would go out of step, so they are hidden in this mode.
-                    previousButton.style.display = 'none';
-                    nextButton.style.display = 'none';
-                    optionsButton.style.display = 'none';
+                // YouTube moves between videos on its own, so this page cannot know which one is showing.
+                // Previous/Next/Options would go out of step, so they are hidden in this mode.
+                previousButton.style.display = 'none';
+                nextButton.style.display = 'none';
+                optionsButton.style.display = 'none';
 
-                    playerFrame.src = msxWebAppUrl.replace(/\/+$/, '') + '/?start=content:' + encodeURIComponent(session.firstUrl);
-                    overlay.style.display = 'flex';
-                }).catch(function () {
-                    setStatus('Could not start playback.');
-                });
+                playerFrame.src = buildYouTubeEmbedUrl(videoIds[0], videoIds.slice(1));
+                overlay.style.display = 'flex';
             });
 
             page.querySelector('#ytPreviousButton').addEventListener('click', function () { playVideo(currentVideoIndex - 1); });
@@ -609,7 +588,6 @@
 
                 page.querySelector('#ytSettingAccessKey').value = settings.accessKey;
                 page.querySelector('#ytSettingPlayerUrl').value = settings.playerPluginUrl;
-                page.querySelector('#ytSettingMsxWebAppUrl').value = settings.msxWebAppUrl;
                 page.querySelector('#ytSettingResultsPerPage').value = settings.resultsPerPage;
                 page.querySelector('#ytStartUrl').textContent = settings.msxStartUrl;
                 page.querySelector('#ytWebUiUrl').textContent = settings.webUiUrl;
@@ -630,7 +608,6 @@
 
                 var update = {
                     PlayerPluginUrl: page.querySelector('#ytSettingPlayerUrl').value.trim(),
-                    MsxWebAppUrl: page.querySelector('#ytSettingMsxWebAppUrl').value.trim(),
                     ResultsPerPage: parseInt(page.querySelector('#ytSettingResultsPerPage').value, 10) || 24
                 };
 
