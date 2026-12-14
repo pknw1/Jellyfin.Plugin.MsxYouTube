@@ -1,0 +1,461 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Jellyfin.Plugin.MsxYouTube</name>
+    </assembly>
+    <members>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.SavedYouTubeChannel">
+            <summary>A YouTube channel saved as a "Channel" library.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.SavedYouTubeVideo">
+            <summary>A single YouTube video stored inside a saved playlist.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.SavedYouTubeVideo.ChannelId">
+            <summary>The uploading channel; empty for videos saved before this was recorded.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.SavedYouTubePlaylist">
+            <summary>A user-made playlist of YouTube video links.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.SavedYouTubePlaylist.Id">
+            <summary>Plugin-generated ID (not a YouTube ID).</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration">
+            <summary>
+            The server-wide (administrator) settings, stored by Jellyfin as XML.
+            Each user's own settings, channels and playlists are NOT here: they live in per-user files
+            (see <see cref="T:Jellyfin.Plugin.MsxYouTube.Configuration.UserData"/> and <see cref="T:Jellyfin.Plugin.MsxYouTube.UserDataStore"/>).
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.ShowSidebarEntry">
+            <summary>When true, a "YouTube (MSX)" entry is added to Jellyfin's side menu.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.CacheMinutes">
+            <summary>How long YouTube responses are cached. Shared by all users (the data is public).</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.SharedYouTubeApiKey">
+            <summary>
+            Optional YouTube API key used by people who have not set their own. Everyone using it
+            shares one daily quota, so leave it empty if each user should bring their own key.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.PlayerPluginUrl">
+            <summary>MSX page that plays a YouTube video in an iframe (takes "?id=VIDEO_ID").</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.MsxWebAppUrl">
+            <summary>Address of the MSX web app used for playback inside Jellyfin.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration.ResultsPerPage">
+            <summary>How many results to request per page (1-50).</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings">
+            <summary>
+            One user's own settings. Everything here belongs to a single Jellyfin user.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings.YouTubeApiKey">
+            <summary>The user's own YouTube Data API v3 key. Never sent back to the browser in full.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings.AccessKey">
+            <summary>
+            Secret in the user's MSX addresses (?key=...). It identifies WHICH user a request is for, because
+            Media Station X cannot send a Jellyfin login. Treat it like a password.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings.PlayerPluginUrl">
+            <summary>MSX page that plays a YouTube video in an iframe (takes "?id=VIDEO_ID").</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings.MsxWebAppUrl">
+            <summary>Address of the MSX web app used for playback inside Jellyfin.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings.ResultsPerPage">
+            <summary>How many results to request per page (1-50).</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.UserData">
+            <summary>
+            Everything stored for one Jellyfin user. Saved to its own file, named after the user's ID,
+            so users never see or change each other's data:
+            Settings, SavedChannels, SavedPlaylists (each playlist holds its videos).
+            </summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Configuration.UserSettingsUpdate">
+            <summary>
+            What a user may change about their own settings. A null value means "leave as it is".
+            (An empty API key means "remove my key".)
+            </summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController">
+            <summary>
+            Serves YouTube content as MSX Formatted JSON. The same endpoints feed both Media Station X
+            and the in-Jellyfin browser page (which renders this JSON itself).
+            MSX only issues GET requests, so "actions" such as saving a channel are GET endpoints
+            that perform the change and return a small confirmation page.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.Config">
+            <summary>The server-wide (administrator) settings.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.CurrentUser">
+            <summary>The data of the user this request is for.</summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.YouTubeAccessForUser">
+            <summary>
+            The YouTube key and page size to use for this request: the user's own key, or the administrator's
+            shared key if the user has not set one.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.GetLoggedInUserIdAsync">
+            <summary>The Jellyfin user this request is signed in as, or null if it is not signed in.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.Start">
+            <summary>GET /msx/youtube/start - the page to open from MSX or the Jellyfin browser.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.Search(System.String,System.String,System.String,Jellyfin.Plugin.MsxYouTube.VideoFilterQuery,System.Threading.CancellationToken)">
+            <summary>GET /msx/youtube/search?type=video|channel|playlist&amp;q=...&amp;pageToken=...</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.ChannelUploads(System.String,System.String,System.String,System.String,Jellyfin.Plugin.MsxYouTube.VideoFilterQuery,System.Threading.CancellationToken)">
+            <summary>GET /msx/youtube/channel/{channelId} - the channel's uploads.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.SavedChannels">
+            <summary>GET /msx/youtube/channels - the saved "Channel" libraries.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.SaveChannel(System.String,System.String,System.String)">
+            <summary>GET /msx/youtube/channels/save?id=...&amp;name=...&amp;thumb=...</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.RemoveChannel(System.String)">
+            <summary>GET /msx/youtube/channels/remove?id=...</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.PublicPlaylist(System.String,System.String,System.String,Jellyfin.Plugin.MsxYouTube.VideoFilterQuery,System.Threading.CancellationToken)">
+            <summary>GET /msx/youtube/ytplaylist/{playlistId} - videos of a public YouTube playlist.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.SavedPlaylists">
+            <summary>GET /msx/youtube/playlists - the user's saved playlists.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.CreatePlaylist(System.String)">
+            <summary>GET /msx/youtube/playlists/create?name=...</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.SavedPlaylist(System.String,Jellyfin.Plugin.MsxYouTube.VideoFilterQuery,System.Boolean)">
+            <summary>GET /msx/youtube/myplaylist/{playlistId}?manage=true</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.AddVideoToPlaylist(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>GET /msx/youtube/myplaylist/{playlistId}/add?input=LINK_OR_ID</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.RemoveVideoFromPlaylist(System.String,System.String)">
+            <summary>GET /msx/youtube/myplaylist/{playlistId}/remove?video=VIDEO_ID</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.DeletePlaylist(System.String)">
+            <summary>GET /msx/youtube/myplaylist/{playlistId}/delete</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.AddVideoFromPanel(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            GET /msx/youtube/myplaylist/{playlistId}/addvideo?video=VIDEO_ID
+            Used by the "Save to ..." entries of the video panel; answers with a small confirmation panel.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.WebPlaylists">
+            <summary>GET /msx/youtube/web/playlists - the saved playlists as plain JSON.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.BuildPlayAction(System.String,System.String)">
+            <summary>The MSX action that plays one YouTube video through the configured player page.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.PlaySession">
+            <summary>A "Play all" list. It remembers the owner's player page, as the anonymous page has no user.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.PlaySession.#ctor(System.Collections.Generic.List{System.String},System.String)">
+            <summary>A "Play all" list. It remembers the owner's player page, as the anonymous page has no user.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.CreatePlaySession(System.String)">
+            <summary>
+            GET /msx/youtube/web/playsession?videos=ID1,ID2,...
+            Stores the list under a new random session ID and returns the address of the first page.
+            Media Station X fetches those pages itself and cannot send a Jellyfin login, so the random,
+            hard-to-guess session ID is what authorises them (see PlaySessionPage).
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.PlaySessionPage(System.String,System.Int32)">
+            <summary>
+            GET /msx/youtube/play/{sessionId}/{index} - an MSX "pages" definition for one video of a session.
+            The page auto-plays its video; its big full-screen item loads the next page when selected, which is
+            what the Next button does. The last video has no such action.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.WebChannels">
+            <summary>GET /msx/youtube/web/channels - the saved channel libraries as plain JSON.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.WebUiPage">
+            <summary>GET /msx/youtube/webui - the "Youtube Plugin" page with channel and playlist cards.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.WebUiScript">
+            <summary>GET /msx/youtube/webui.js - the script of that page.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.WebAddVideos(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            GET /msx/youtube/web/add?videos=ID1,ID2&amp;playlistId=... (or &amp;newPlaylistName=...)
+            Adds several videos to an existing playlist, or to a new one created on the spot.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.AddVideosToPlaylistAsync(System.String,System.String,System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
+            <summary>
+            Adds videos (up to 50) to an existing playlist, or to a newly created one when no playlist ID is given.
+            Titles, thumbnails and channels come from a single YouTube lookup. Returns null if the playlist is gone.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.GetSavedPlaylistsSnapshot">
+            <summary>A copy of the user's saved playlists, safe to loop over while other requests change them.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.GetSavedChannelsSnapshot">
+            <summary>A copy of the user's saved channels, safe to loop over while other requests change them.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.BuildFilterTiles(System.String,Jellyfin.Plugin.MsxYouTube.VideoTitleFilter,System.ValueTuple{System.String,System.String}[])">
+            <summary>
+            The tiles that let the user narrow a video list by title keywords. Each "add" tile opens the
+            keyboard, then reloads the same page with the new keyword merged into the existing lists.
+            </summary>
+            <param name="path">The route of the list page (e.g. "channel/UC123").</param>
+            <param name="filter">The filter currently applied.</param>
+            <param name="listParameters">The page's own parameters (name, thumb, type, q...) to preserve.</param>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.GetFilteredPageAsync(System.Func{System.String,System.Threading.Tasks.Task{Jellyfin.Plugin.MsxYouTube.YouTubePage}},Jellyfin.Plugin.MsxYouTube.VideoTitleFilter,System.String,System.Int32)">
+            <summary>
+            Fetches a page and applies the filter. YouTube returns pages before we can filter them, so
+            while a filter is active we keep reading further pages (up to a limit) until one result page is full.
+            The returned token always continues exactly where scanning stopped, so no videos are skipped.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.VideoListPageAsync(System.String,System.String,System.String,System.ValueTuple{System.String,System.String}[],Jellyfin.Plugin.MsxYouTube.VideoTitleFilter,System.String,System.Collections.Generic.List{System.Object},System.Threading.CancellationToken,System.String)">
+            <summary>Builds a page of video tiles from a YouTube playlist, with filter tiles and a "Next page" tile.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.VideoTile(Jellyfin.Plugin.MsxYouTube.YouTubeListItem)">
+            <summary>
+            A tile that plays a video through MSX's YouTube iframe player plugin. It also carries an
+            "info" button (shown while watching) that opens a panel with options for this video.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.BuildVideoPanelAction(Jellyfin.Plugin.MsxYouTube.YouTubeListItem)">
+            <summary>
+            Builds the "panel:json:..." action for a video: a side panel offering "open the channel" and
+            "save to playlist X" for every saved playlist. The panel is embedded in the action as base64 JSON.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.MsxPanel(System.String,System.Collections.Generic.List{System.Object})">
+            <summary>Wraps items in MSX Formatted JSON for a side panel.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.MsxPage(System.String,System.Collections.Generic.List{System.Object})">
+            <summary>Wraps tiles in MSX Formatted JSON for a content page.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.ErrorPage(System.String,System.Boolean)">
+            <summary>
+            Shows a message as a single tile that returns to the start page,
+            or, when requested from a panel, as a one-line panel that closes itself.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.RunSafelyAsync(System.Func{System.Threading.Tasks.Task{Microsoft.AspNetCore.Mvc.IActionResult}},System.Boolean)">
+            <summary>Runs a handler and turns expected failures into a readable page instead of an HTTP error.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.BuildUrl(System.String,System.ValueTuple{System.String,System.String}[])">
+            <summary>Builds an absolute URL to one of our endpoints, adding the access key only if this request used it.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.ContentAction(System.String,System.ValueTuple{System.String,System.String}[])">
+            <summary>An MSX action that loads one of our pages: "content:{url}".</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.BuildInputAction(System.String,System.String,System.String,System.ValueTuple{System.String,System.String}[])">
+            <summary>
+            An MSX action that opens MSX's on-screen keyboard page and then calls our endpoint,
+            replacing {INPUT} in the URL with whatever the user typed.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.GetUserSettings">
+            <summary>GET /msx/youtube/web/settings - the signed-in user's settings. The API key is only hinted at.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.SaveUserSettings(Jellyfin.Plugin.MsxYouTube.Configuration.UserSettingsUpdate)">
+            <summary>POST /msx/youtube/web/settings - changes the signed-in user's settings (null fields stay as they are).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.RegenerateAccessKey">
+            <summary>POST /msx/youtube/web/settings/access-key - gives the user a new access key (old MSX addresses stop working).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.AdoptLegacyData(System.Guid)">
+            <summary>
+            POST /msx/youtube/web/admin/adopt-legacy?userId=...
+            One-time migration (administrators only): hands the data of the old single-user plugin to the chosen user.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.MsxYouTubeController.UpdateUserData(System.Action{Jellyfin.Plugin.MsxYouTube.Configuration.UserData})">
+            <summary>Applies a change to this user's saved data and writes it to their file.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.Plugin">
+            <summary>
+            Entry point Jellyfin loads.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.Plugin.Instance">
+            <summary>
+            Lets other classes reach the plugin.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.Plugin.RegisterHomeSection">
+            <summary>
+            Registers the YouTube section with Home Screen Sections.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.Plugin.GetPages">
+            <summary>
+            Registers the settings page and YouTube browser page.
+            </summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.PluginServiceRegistrator">
+            <summary>
+            Jellyfin finds this class automatically at startup. It registers our
+            YouTube client so the controller can receive it through its constructor.
+            </summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.LegacyAdoptionResult">
+            <summary>What moved over when the old single-user data was handed to a user.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.LegacyAdoptionResult.#ctor(System.Int32,System.Int32)">
+            <summary>What moved over when the old single-user data was handed to a user.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.UserDataStore">
+            <summary>
+            Keeps each Jellyfin user's data in its own JSON file:
+              &lt;plugin configurations folder&gt;/Jellyfin.Plugin.MsxYouTube/users/&lt;userId&gt;.json
+            Files are loaded on first use and kept in memory. Every change is written straight back, via a
+            temporary file, so a crash cannot leave a half-written file behind.
+            One lock covers all users: this plugin serves a household, not thousands of people.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.Get(System.Guid)">
+            <summary>
+            The user's data, created with defaults on first use. The returned object is shared and live:
+            read single values from it freely, but make changes only through <see cref="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.Update(System.Guid,System.Action{Jellyfin.Plugin.MsxYouTube.Configuration.UserData})"/>.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.Read``1(System.Guid,System.Func{Jellyfin.Plugin.MsxYouTube.Configuration.UserData,``0})">
+            <summary>Runs a read while holding the lock, so lists cannot change halfway through.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.Update(System.Guid,System.Action{Jellyfin.Plugin.MsxYouTube.Configuration.UserData})">
+            <summary>Applies a change to one user's data and saves it.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.FindUserIdByAccessKey(System.String)">
+            <summary>Finds which user an access key belongs to, or null if no user has it.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.RegenerateAccessKey(System.Guid)">
+            <summary>Gives the user a new access key (their old MSX addresses stop working).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.AdoptLegacyData(System.Guid,Jellyfin.Plugin.MsxYouTube.Configuration.PluginConfiguration)">
+            <summary>
+            One-time migration: moves the data of the old single-user plugin (kept in the global configuration)
+            into this user's file, then empties it there. The old access key is carried over so addresses already
+            set up in Media Station X keep working. The caller saves the global configuration afterwards.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.FillMissingSettings(Jellyfin.Plugin.MsxYouTube.Configuration.UserSettings)">
+            <summary>
+            New users start from the administrator's defaults and get their own random access key.
+            Returns true if anything had to be filled in.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.UserDataStore.CreateAccessKey">
+            <summary>128 random bits as hex: unguessable, and safe to put in a URL.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.VideoFilterQuery">
+            <summary>
+            Binds the filter-related query parameters of a page:
+            inc / exc = the keyword lists currently applied (comma separated),
+            addinc / addexc = a keyword typed by the user to add to one of those lists.
+            </summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter">
+            <summary>
+            Keeps only videos whose title contains at least one "include" keyword (if any are set)
+            and none of the "exclude" keywords. Matching ignores upper/lower case.
+            The state travels in page URLs, so no server-side session is needed.
+            </summary>
+        </member>
+        <member name="P:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.None">
+            <summary>A filter that lets every video through.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.Parse(System.String,System.String,System.String,System.String)">
+            <summary>Combines the keywords already applied with any newly typed ones.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.Matches(System.String)">
+            <summary>True when the title passes both the include and the exclude lists.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.ToQueryParameters">
+            <summary>The filter as query parameters, so links to other pages keep it. Empty lists are skipped by BuildUrl.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.Describe">
+            <summary>Short human-readable summary, e.g. "only: live, music | hide: shorts".</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.VideoTitleFilter.SplitKeywords(System.String[])">
+            <summary>Splits comma-separated text into trimmed, de-duplicated (case-insensitive) keywords.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.YouTubeSearchType">
+            <summary>What kind of thing a YouTube search should return.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.YouTubeListItem">
+            <summary>One search result or playlist entry, reduced to what MSX tiles need.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeListItem.#ctor(System.String,System.String,System.String,System.String,System.String)">
+            <summary>One search result or playlist entry, reduced to what MSX tiles need.</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.YouTubePage">
+            <summary>One page of results plus the token for the next page (null on the last page).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubePage.#ctor(System.Collections.Generic.List{Jellyfin.Plugin.MsxYouTube.YouTubeListItem},System.String)">
+            <summary>One page of results plus the token for the next page (null on the last page).</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.YouTubeAccess">
+            <summary>The YouTube API key and page size to use for one request (they differ per user).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeAccess.#ctor(System.String,System.Int32)">
+            <summary>The YouTube API key and page size to use for one request (they differ per user).</summary>
+        </member>
+        <member name="T:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient">
+            <summary>
+            Thin wrapper around the YouTube Data API v3. Responses are cached because
+            the default quota is only 10,000 units per day (a search costs 100 units).
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.SearchAsync(Jellyfin.Plugin.MsxYouTube.YouTubeAccess,Jellyfin.Plugin.MsxYouTube.YouTubeSearchType,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Searches YouTube for videos, channels or playlists (100 quota units).</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.GetPlaylistVideosAsync(Jellyfin.Plugin.MsxYouTube.YouTubeAccess,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Lists the videos of a playlist (1 quota unit). A channel's uploads are
+            simply a playlist, so this serves both channels and playlists.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.GetVideoAsync(Jellyfin.Plugin.MsxYouTube.YouTubeAccess,System.String,System.Threading.CancellationToken)">
+            <summary>Looks up one video's title, thumbnail and channel (1 quota unit). Returns null if not found.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.GetVideosAsync(Jellyfin.Plugin.MsxYouTube.YouTubeAccess,System.Collections.Generic.IReadOnlyList{System.String},System.Threading.CancellationToken)">
+            <summary>
+            Looks up up to 50 videos in a single call (1 quota unit in total).
+            Videos that are private or removed are simply missing from the result.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.UploadsPlaylistIdForChannel(System.String)">
+            <summary>
+            Every channel has a hidden "uploads" playlist whose ID is the channel ID
+            with the leading "UC" replaced by "UU". This avoids an extra API call.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.ExtractVideoId(System.String)">
+            <summary>
+            Accepts a full YouTube link (watch, youtu.be, shorts, embed, live) or a bare
+            11-character video ID and returns the video ID, or null if none is found.
+            </summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.GetCachedPageAsync(Jellyfin.Plugin.MsxYouTube.YouTubeAccess,System.String,System.Collections.Generic.Dictionary{System.String,System.String},System.Func{System.Text.Json.JsonElement,Jellyfin.Plugin.MsxYouTube.YouTubePage},System.Threading.CancellationToken)">
+            <summary>Returns a cached page if we have one, otherwise calls YouTube and caches the result.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.GetString(System.Text.Json.JsonElement,System.String[])">
+            <summary>Walks a property path and returns the string found there, or "" if anything is missing.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.PickThumbnail(System.Text.Json.JsonElement)">
+            <summary>Picks the largest thumbnail that exists, since not every item has every size.</summary>
+        </member>
+        <member name="M:Jellyfin.Plugin.MsxYouTube.YouTubeApiClient.DecodeTitle(System.String)">
+            <summary>Search results contain HTML entities such as &amp;#39; that need decoding.</summary>
+        </member>
+    </members>
+</doc>

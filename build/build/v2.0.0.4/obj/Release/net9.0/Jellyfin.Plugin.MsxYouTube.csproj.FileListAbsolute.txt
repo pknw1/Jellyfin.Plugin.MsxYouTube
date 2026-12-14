@@ -1,0 +1,15 @@
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/bin/Release/net9.0/Jellyfin.Plugin.MsxYouTube.deps.json
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/bin/Release/net9.0/Jellyfin.Plugin.MsxYouTube.dll
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/bin/Release/net9.0/Jellyfin.Plugin.MsxYouTube.pdb
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/bin/Release/net9.0/Jellyfin.Plugin.MsxYouTube.xml
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.csproj.AssemblyReference.cache
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.GeneratedMSBuildEditorConfig.editorconfig
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.AssemblyInfoInputs.cache
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.AssemblyInfo.cs
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.csproj.CoreCompileInputs.cache
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.sourcelink.json
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.dll
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/refint/Jellyfin.Plugin.MsxYouTube.dll
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.xml
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/Jellyfin.Plugin.MsxYouTube.pdb
+/tmp/Jellyfin.Plugin.MsxYoutube/build/build/v2.0.0.4/obj/Release/net9.0/ref/Jellyfin.Plugin.MsxYouTube.dll
