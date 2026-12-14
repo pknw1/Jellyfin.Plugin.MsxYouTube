@@ -87,7 +87,7 @@
             <span id="ytPlayerTitle" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
         </div>
         <!-- referrerpolicy matters: without a referrer YouTube refuses to play embedded videos (error 153). -->
-        <iframe id="ytPlayerFrame" title="YouTube video player" style="flex: 1; width: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <iframe id="ytPlayerFrame" title="YouTube video player" style="flex: 1; width: 100%; border: 0; overflow:hidden;overflow-x:hidden;overflow-y:hidden;height:100%;width:100%;position:absolute;top:0px;left:0px;right:0px;bottom:0px" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
     </div>
 
     <!-- Pop-up used for the video options panel and for choosing a playlist -->
