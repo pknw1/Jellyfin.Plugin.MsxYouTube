@@ -637,7 +637,14 @@ public class MsxYouTubeController : ControllerBase, IAsyncActionFilter
     {
         var assembly = typeof(Plugin).Assembly;
         var resourceStream = assembly.GetManifestResourceStream($"{typeof(Plugin).Namespace}.{relativeResourceName}");
-        return resourceStream is null ? NotFound() : File(resourceStream, contentType);
+        if (resourceStream is null)
+        {
+            return NotFound();
+        }
+
+        // Always ask the server again, so an updated plugin is never hidden behind an old cached copy of the page or script.
+        Response.Headers["Cache-Control"] = "no-cache";
+        return File(resourceStream, contentType);
     }
 
     /// <summary>
